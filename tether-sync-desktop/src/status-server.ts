@@ -1,5 +1,6 @@
 import { EventEmitter } from 'events';
 import WebSocket from 'ws'; // Only need WebSocket client now
+import { isIPv6 } from 'net'; // Import isIPv6 checker
 
 // Define specific types for payload parts
 interface BatteryInfo {
@@ -64,7 +65,9 @@ export class StatusServer extends EventEmitter {
       return;
     }
 
-    const wsUrl = `ws://${ip}:${port}`;
+    // Format host correctly for IPv6 addresses
+    const host = isIPv6(ip) ? `[${ip}]` : ip;
+    const wsUrl = `ws://${host}:${port}`;
     console.log(`[StatusServer] Attempting to connect to client at: ${wsUrl}`);
 
     // Clear previous timer if any

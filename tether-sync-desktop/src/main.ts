@@ -6,7 +6,6 @@ import WebSocket from 'ws';
 
 // Constants
 const DISCOVERY_PORT = 5958;
-const STATUS_PORT = 5959;
 const SECRET = 'your-secret-here'; // In production, this should be securely stored
 
 let mainWindow: BrowserWindow | null = null;
@@ -42,16 +41,16 @@ function handleClientConnection(clientWs: WebSocket, clientIp: string) {
 }
 
 app.whenReady().then(() => {
-  // Start discovery server, passing all required arguments
-  discoveryServer = new DiscoveryServer(DISCOVERY_PORT, STATUS_PORT, SECRET);
+  // Start discovery server, passing only needed arguments
+  discoveryServer = new DiscoveryServer(DISCOVERY_PORT, SECRET);
   discoveryServer.on('clientDiscovered', (client: { ip: string; port: number }) => {
-    console.log(`[Main] Discovered client via UDP: ${client.ip}:${client.port}`);
+    console.log(`[Main] Discovered client via UDP or TCP: ${client.ip}:${client.port}`);
     // Initiate connection using StatusServer
     statusServer?.connectToClient(client.ip, client.port);
   });
   discoveryServer.start();
 
-  // Instantiate StatusServer (doesn't need port)
+  // Instantiate StatusServer
   statusServer = new StatusServer();
   
   // Listen for events FROM StatusServer regarding the connection lifecycle
