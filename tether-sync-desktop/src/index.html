@@ -54,6 +54,46 @@
     .charging {
       color: #2196f3;
     }
+    .action-buttons {
+      margin-top: 20px;
+      padding: 10px;
+      background-color: #f5f5f5;
+      border-radius: 4px;
+    }
+    .export-button {
+      padding: 8px 16px;
+      background-color: #4285f4;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .export-button:hover {
+      background-color: #3367d6;
+    }
+    .export-button:disabled {
+      background-color: #cccccc;
+      cursor: not-allowed;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background-color: #333;
+      color: white;
+      padding: 10px 20px;
+      border-radius: 4px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+      opacity: 0;
+      transition: opacity 0.3s;
+      z-index: 1000;
+      pointer-events: none;
+    }
+    .toast.show {
+      opacity: 1;
+    }
   </style>
 </head>
 <body>
@@ -92,11 +132,22 @@
         <span id="locationAccuracy" style="display: none;"> (±<span id="accuracyValue">?</span>m)</span>
         <br>
         <button id="openMapsButton" style="display: none; margin-top: 5px; padding: 4px 8px;">View on Google Maps</button>
+        <button id="openNativeMapsButton" style="display: none; margin-top: 5px; margin-left: 5px; padding: 4px 8px;">Open in Maps</button>
+        <button id="askLocationButton" style="margin-top: 5px; margin-left: 5px; padding: 4px 8px;">Ask for location</button>
         <br>
-        <span id="locationTimestamp" style="font-size: 0.8em; color: #666; display: none;">Timestamp: <span id="timestampValue"></span></span>
+        <span id="locationTimestamp" style="font-size: 0.8em; color: #666; display: none;">
+          Timestamp: <span id="timestampValue"></span>
+          <span id="relativeTime" style="margin-left: 5px;"></span>
+        </span>
       </div>
     </div>
   </div>
+  
+  <div class="action-buttons">
+    <button id="exportDataButton" class="export-button">Export Communication Data</button>
+  </div>
+  
+  <div id="toast" class="toast"></div>
 
   <script>
     function updateSignalStatus(signal) {
@@ -158,13 +209,50 @@
         const accuracyValueSpan = document.getElementById('accuracyValue');
         const timestampSpan = document.getElementById('locationTimestamp');
         const timestampValueSpan = document.getElementById('timestampValue');
+        const relativeTimeSpan = document.getElementById('relativeTime');
         const mapsButton = document.getElementById('openMapsButton');
+        const nativeMapsButton = document.getElementById('openNativeMapsButton');
 
         if (!locationStatusDiv || !coordsSpan || !accuracySpan || !accuracyValueSpan || 
-            !timestampSpan || !timestampValueSpan || !mapsButton) {
+            !timestampSpan || !timestampValueSpan || !relativeTimeSpan ||
+            !mapsButton || !nativeMapsButton) {
             console.error('[Renderer] UI elements for location status not found!');
             return;
         }
+
+        // Function to update relative time
+        const updateRelativeTime = (timestampStr) => {
+            try {
+                const locationDate = new Date(timestampStr);
+                
+                const updateRelative = () => {
+                    const now = new Date();
+                    const diffMs = now - locationDate;
+                    const diffSec = Math.floor(diffMs / 1000);
+                    
+                    if (diffSec < 60) {
+                        relativeTimeSpan.textContent = `(less than a minute ago)`;
+                    } else {
+                        const diffMin = Math.floor(diffSec / 60);
+                        relativeTimeSpan.textContent = `(${diffMin} minute${diffMin !== 1 ? 's' : ''} ago)`;
+                    }
+                };
+                
+                // Update immediately
+                updateRelative();
+                
+                // Clear any existing interval
+                if (window.relativeTimeInterval) {
+                    clearInterval(window.relativeTimeInterval);
+                }
+                
+                // Update every minute instead of every second for better performance
+                window.relativeTimeInterval = setInterval(updateRelative, 60000);
+            } catch (e) {
+                console.error('[Renderer] Error calculating relative time:', e);
+                relativeTimeSpan.textContent = '';
+            }
+        };
 
         if (location && location.lat !== undefined && location.lon !== undefined) {
             coordsSpan.textContent = `${location.lat.toFixed(4)}, ${location.lon.toFixed(4)}`;
@@ -181,31 +269,81 @@
                 }
             };
             
+            // Set up Native Maps button - detect platform first
+            nativeMapsButton.style.display = 'inline-block';
+            nativeMapsButton.onclick = () => {
+                let nativeMapsUrl = '';
+                const platform = window.electronAPI?.getPlatform?.() || navigator.platform;
+                
+                // Format URL based on platform
+                if (platform === 'darwin') {
+                    // macOS maps:// protocol
+                    nativeMapsUrl = `maps://?ll=${location.lat},${location.lon}&q=${location.lat},${location.lon}`;
+                    console.log('[Renderer] Opening in Apple Maps:', nativeMapsUrl);
+                } else if (platform === 'win32') {
+                    // Windows bingmaps: protocol
+                    nativeMapsUrl = `bingmaps:?cp=${location.lat}~${location.lon}&lvl=16`;
+                    console.log('[Renderer] Opening in Bing Maps:', nativeMapsUrl);
+                } else {
+                    // Fall back to Google Maps for other platforms
+                    nativeMapsUrl = `https://www.google.com/maps?q=${location.lat},${location.lon}`;
+                    console.log('[Renderer] Platform not recognized, falling back to Google Maps:', nativeMapsUrl);
+                }
+                
+                if (window.electronAPI && typeof window.electronAPI.openExternalLink === 'function') {
+                    window.electronAPI.openExternalLink(nativeMapsUrl);
+                } else {
+                    console.error('[Renderer] openExternalLink not available');
+                }
+            };
+            
+            // Set button text based on platform once at the beginning
+            const platform = window.electronAPI?.getPlatform?.() || navigator.platform;
+            if (platform === 'darwin') {
+                nativeMapsButton.textContent = 'Open in Apple Maps';
+            } else if (platform === 'win32') {
+                nativeMapsButton.textContent = 'Open in Bing Maps';
+            } else {
+                nativeMapsButton.textContent = 'Open in Maps';
+                nativeMapsButton.style.display = 'none'; // Hide on unsupported platforms
+            }
+            
             if (location.acc !== null && location.acc !== undefined) {
-                accuracyValueSpan.textContent = location.acc;
+                accuracyValueSpan.textContent = Number(location.acc).toFixed(2);
                 accuracySpan.style.display = 'inline';
             } else {
                 accuracySpan.style.display = 'none';
             }
+            
             if (location.timestamp) {
                 try {
                     // Attempt to format the timestamp nicely
                     timestampValueSpan.textContent = new Date(location.timestamp).toLocaleString();
                     timestampSpan.style.display = 'block';
+                    
+                    // Update the relative time
+                    updateRelativeTime(location.timestamp);
                 } catch (e) {
                     // Fallback if timestamp is invalid
                     timestampValueSpan.textContent = location.timestamp; // Show raw string
-                    timestampSpan.style.display = 'block'; 
+                    timestampSpan.style.display = 'block';
+                    relativeTimeSpan.textContent = ''; // Clear relative time on error
                 }
             } else {
-                 timestampSpan.style.display = 'none';
+                timestampSpan.style.display = 'none';
             }
-
         } else {
             coordsSpan.textContent = 'Unknown';
             accuracySpan.style.display = 'none';
             timestampSpan.style.display = 'none';
             mapsButton.style.display = 'none';
+            nativeMapsButton.style.display = 'none';
+            
+            // Clear any existing interval when location is reset
+            if (window.relativeTimeInterval) {
+                clearInterval(window.relativeTimeInterval);
+                window.relativeTimeInterval = null;
+            }
         }
     }
 
@@ -295,6 +433,77 @@
     }
 
     console.log('[Renderer] Initializing listeners.');
+    
+    // Set up the Ask for location button
+    const askLocationButton = document.getElementById('askLocationButton');
+    if (askLocationButton) {
+      askLocationButton.onclick = () => {
+        console.log('[Renderer] Requesting location update from device');
+        if (window.electronAPI && typeof window.electronAPI.sendCommand === 'function') {
+          window.electronAPI.sendCommand('LOCATE');
+        } else {
+          console.error('[Renderer] sendCommand function not available');
+        }
+      };
+    } else {
+      console.error('[Renderer] Ask location button not found');
+    }
+    
+    // Listen for command status updates (success/failure)
+    if (window.electronAPI && typeof window.electronAPI.onCommandStatus === 'function') {
+      window.electronAPI.onCommandStatus((status) => {
+        console.log(`[Renderer] Command status received:`, status);
+        // You can add UI feedback here, like toasts or status messages
+      });
+    }
+
+    // Set up the export data button
+    const exportDataButton = document.getElementById('exportDataButton');
+    if (exportDataButton) {
+      exportDataButton.onclick = () => {
+        console.log('[Renderer] Exporting communication data');
+        if (window.electronAPI && typeof window.electronAPI.exportCommunicationData === 'function') {
+          window.electronAPI.exportCommunicationData();
+          showToast('Exporting data...');
+        } else {
+          console.error('[Renderer] exportCommunicationData function not available');
+          showToast('Error: Export function not available');
+        }
+      };
+    } else {
+      console.error('[Renderer] Export data button not found');
+    }
+    
+    // Listen for export status updates
+    if (window.electronAPI && typeof window.electronAPI.onExportStatus === 'function') {
+      window.electronAPI.onExportStatus((status) => {
+        console.log(`[Renderer] Export status received:`, status);
+        if (status.success) {
+          showToast(`Data exported successfully to: ${status.filePath}`);
+        } else {
+          showToast(`Export failed: ${status.reason || 'Unknown error'}`);
+        }
+      });
+    }
+    
+    // Function to show toast notifications
+    function showToast(message, duration = 3000) {
+      const toast = document.getElementById('toast');
+      if (toast) {
+        toast.textContent = message;
+        toast.classList.add('show');
+        setTimeout(() => {
+          toast.classList.remove('show');
+        }, duration);
+      }
+    }
+
+    // Clear interval when the window is unloaded to prevent memory leaks
+    window.addEventListener('beforeunload', () => {
+        if (window.relativeTimeInterval) {
+            clearInterval(window.relativeTimeInterval);
+        }
+    });
   </script>
 </body>
 </html> 

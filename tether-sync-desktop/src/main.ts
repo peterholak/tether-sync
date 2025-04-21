@@ -1,8 +1,9 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, dialog } from 'electron';
 import path from 'path';
 import { DiscoveryServer } from './discovery-server';
 import { StatusServer, StatusUpdate } from './status-server';
 import WebSocket from 'ws';
+import fs from 'fs';
 
 // Constants
 const DISCOVERY_PORT = 5958;
@@ -81,6 +82,75 @@ app.whenReady().then(() => {
     shell.openExternal(url).catch(err => {
       console.error(`[Main] Failed to open external URL: ${err.message}`);
     });
+  });
+
+  // Handle sending commands to client
+  ipcMain.on('send-client-command', (_, command) => {
+    console.log(`[Main] Sending command to client: ${command}`);
+    const success = statusServer.sendCommand(command);
+    if (!success) {
+      // Notify the renderer that the command failed
+      mainWindow?.webContents.send('command-status', { 
+        success: false, 
+        command, 
+        reason: 'Failed to send command. No active connection or error occurred.' 
+      });
+    } else {
+      // Optionally notify success
+      mainWindow?.webContents.send('command-status', { success: true, command });
+    }
+  });
+
+  // Handle exporting communication data
+  ipcMain.on('export-communication-data', async () => {
+    console.log('[Main] Exporting communication data');
+    
+    try {
+      // Get the data from the status server
+      const exportData = statusServer.getExportData();
+      
+      // Format timestamps for filename (removing colons and using shorter format)
+      const startTime = exportData.sessionStartTime.replace(/[:\.]/g, '-').substring(0, 19);
+      const exportTime = exportData.exportTime.replace(/[:\.]/g, '-').substring(0, 19);
+      
+      // Default filename
+      const defaultFilename = `tether-sync-data_${startTime}_to_${exportTime}.json`;
+      
+      // Show save dialog
+      const { canceled, filePath } = await dialog.showSaveDialog(mainWindow!, {
+        title: 'Save Communication Data',
+        defaultPath: path.join(app.getPath('downloads'), defaultFilename),
+        filters: [
+          { name: 'JSON Files', extensions: ['json'] },
+          { name: 'All Files', extensions: ['*'] }
+        ]
+      });
+      
+      if (!canceled && filePath) {
+        // Write the data to the selected file
+        fs.writeFileSync(filePath, JSON.stringify(exportData, null, 2));
+        
+        // Notify the renderer that the export was successful
+        mainWindow?.webContents.send('export-status', { 
+          success: true, 
+          filePath 
+        });
+        
+        console.log(`[Main] Data exported to: ${filePath}`);
+      } else {
+        console.log('[Main] Export canceled by user');
+        mainWindow?.webContents.send('export-status', { 
+          success: false, 
+          reason: 'Export canceled by user' 
+        });
+      }
+    } catch (error) {
+      console.error('[Main] Error exporting data:', error);
+      mainWindow?.webContents.send('export-status', { 
+        success: false, 
+        reason: error instanceof Error ? error.message : String(error) 
+      });
+    }
   });
 
   createWindow();

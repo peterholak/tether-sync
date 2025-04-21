@@ -45,6 +45,11 @@ export interface ElectronAPI {
   onClientConnected: (callback: (clientInfo: { ip?: string }) => void) => void;
   onClientDisconnected: (callback: (clientInfo: { ip?: string }) => void) => void;
   openExternalLink: (url: string) => void; // Add new function to open links in browser
+  sendCommand: (command: string) => void; // Add new function to send commands to client
+  onCommandStatus: (callback: (status: { success: boolean; command: string; reason?: string }) => void) => void; // Add event listener for command status
+  exportCommunicationData: () => void; // Add function to export communication data
+  onExportStatus: (callback: (status: { success: boolean; filePath?: string; reason?: string }) => void) => void; // Add event listener for export status
+  getPlatform: () => string; // Add function to get platform info
 }
 
 // Expose protected methods that allow the renderer process to use
@@ -64,5 +69,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   openExternalLink: (url: string) => {
     ipcRenderer.send('open-external-link', url);
+  },
+  sendCommand: (command: string) => {
+    ipcRenderer.send('send-client-command', command);
+  },
+  onCommandStatus: (callback: (status: { success: boolean; command: string; reason?: string }) => void) => {
+    ipcRenderer.on('command-status', (_, status) => callback(status));
+  },
+  exportCommunicationData: () => {
+    ipcRenderer.send('export-communication-data');
+  },
+  onExportStatus: (callback: (status: { success: boolean; filePath?: string; reason?: string }) => void) => {
+    ipcRenderer.on('export-status', (_, status) => callback(status));
+  },
+  getPlatform: () => {
+    return process.platform; // Returns 'darwin' for macOS, 'win32' for Windows, 'linux' for Linux
   }
 }); 

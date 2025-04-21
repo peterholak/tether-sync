@@ -45,15 +45,26 @@ interface SignalUpdate extends BaseUpdate {
 // Union type for all possible status updates from the client
 export type StatusUpdate = BatteryUpdate | LocationUpdate | SignalUpdate;
 
+// Define a type for communication log entries
+interface CommunicationLogEntry {
+  timestamp: string;
+  direction: 'received' | 'sent';
+  data: any;
+}
+
 export class StatusServer extends EventEmitter {
   // No longer a server, but manages the single client connection
   private activeClientConnection: WebSocket | null = null;
   private activeClientIp: string | null = null;
   private connectionAttemptTimer: NodeJS.Timeout | null = null;
   private connectionRetryDelay = 5000; // 5 seconds
+  private communicationLog: CommunicationLogEntry[] = [];
+  private sessionStartTime: string;
 
   constructor() {
     super();
+    // Initialize session start time
+    this.sessionStartTime = new Date().toISOString();
     // No port needed, no server setup
   }
 
@@ -88,6 +99,8 @@ export class StatusServer extends EventEmitter {
             clearTimeout(this.connectionAttemptTimer);
             this.connectionAttemptTimer = null;
        }
+      // Log connection event
+      this.logCommunication('sent', { event: 'CONNECTION_ESTABLISHED' });
       // Emit connection event with the ws instance and IP
       this.emit('clientConnected', ws, ip); 
     });
@@ -96,6 +109,9 @@ export class StatusServer extends EventEmitter {
     ws.on('message', (message: Buffer) => {
       try {
         const data = JSON.parse(message.toString());
+        // Log the received message
+        this.logCommunication('received', data);
+        
         if (data.evt) { // Check for our expected event field
           const update = data as StatusUpdate;
           if (this.isValidUpdate(update)) {
@@ -115,19 +131,21 @@ export class StatusServer extends EventEmitter {
     // Handle errors during connection or communication
     ws.on('error', (error) => {
       console.error(`[StatusServer] WebSocket connection error for ${this.activeClientIp || ip}:`, error.message);
+      // Log error event
+      this.logCommunication('received', { event: 'CONNECTION_ERROR', error: error.message });
       // Clean up potentially partially opened connection
       if (ws !== this.activeClientConnection) {
           ws.terminate(); // Ensure the failed attempt is closed
       }
       this.handleDisconnection(ip); // Use the IP we tried to connect to
-      // Schedule a retry if appropriate (e.g., for connection refused)
-      // this.scheduleReconnect(ip, port); // Optional: Add retry logic here
     });
 
     // Handle connection closing
     ws.on('close', (code, reason) => {
       const reasonStr = reason ? reason.toString() : 'No reason given';
       console.log(`[StatusServer] WebSocket connection closed for ${this.activeClientIp || ip}. Code: ${code}, Reason: ${reasonStr}`);
+      // Log close event
+      this.logCommunication('received', { event: 'CONNECTION_CLOSED', code, reason: reasonStr });
       this.handleDisconnection(this.activeClientIp || ip); // Use stored IP if available
     });
 
@@ -135,10 +153,10 @@ export class StatusServer extends EventEmitter {
      this.connectionAttemptTimer = setTimeout(() => {
         if (!this.activeClientConnection) {
             console.warn(`[StatusServer] Connection attempt to ${ip}:${port} timed out.`);
+            // Log timeout event
+            this.logCommunication('received', { event: 'CONNECTION_TIMEOUT' });
             ws.terminate(); // Abort the attempt
             this.handleDisconnection(ip);
-            // Schedule retry? 
-            // this.scheduleReconnect(ip, port);
         }
         this.connectionAttemptTimer = null;
      }, 10000); // 10 second timeout
@@ -173,10 +191,50 @@ export class StatusServer extends EventEmitter {
     }
     if (this.activeClientConnection) {
       console.log(`[StatusServer] Closing connection to ${this.activeClientIp}`);
+      this.logCommunication('sent', { event: 'CONNECTION_CLOSING', reason: 'StatusServer shutting down' });
       this.activeClientConnection.close(1000, 'StatusServer shutting down'); // Graceful close
       this.handleDisconnection(this.activeClientIp); // Ensure cleanup
     } else {
         this.handleDisconnection(null); // General cleanup just in case
+    }
+  }
+
+  // Log communication to history
+  private logCommunication(direction: 'received' | 'sent', data: any): void {
+    this.communicationLog.push({
+      timestamp: new Date().toISOString(),
+      direction,
+      data
+    });
+  }
+
+  // Export communication log to JSON
+  getExportData(): { sessionStartTime: string, exportTime: string, log: CommunicationLogEntry[] } {
+    return {
+      sessionStartTime: this.sessionStartTime,
+      exportTime: new Date().toISOString(),
+      log: this.communicationLog
+    };
+  }
+
+  // Send a command to the connected client
+  sendCommand(command: string): boolean {
+    if (!this.activeClientConnection) {
+      console.log(`[StatusServer] Cannot send command: No active client connection`);
+      return false;
+    }
+
+    try {
+      const commandObject = { cmd: command };
+      this.activeClientConnection.send(JSON.stringify(commandObject));
+      // Log the sent command
+      this.logCommunication('sent', commandObject);
+      console.log(`[StatusServer] Command ${command} sent successfully`);
+      return true;
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      console.error(`[StatusServer] Failed to send command: ${errorMessage}`);
+      return false;
     }
   }
 
