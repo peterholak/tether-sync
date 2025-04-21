@@ -21,6 +21,23 @@ let lastBatteryUpdate: BatteryUpdate | null = null;
 let lastLocationUpdate: LocationUpdate | null = null;
 let lastSignalUpdate: SignalUpdate | null = null;
 
+function safeSendToWindow(channel: string, data: any): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    // Window is closed or destroyed, silently ignore
+    return;
+  }
+  try {
+    mainWindow.webContents.send(channel, data);
+  } catch (error) {
+    // Silently ignore errors when window is closed
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return;
+    }
+    // Only log if window is still open but send failed
+    console.error(`[Main] Error sending to window (${channel}):`, error);
+  }
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 800,
@@ -38,20 +55,20 @@ function createWindow(): void {
   mainWindow.webContents.on('did-finish-load', () => {
     if (isClientConnected && connectedClientIp) {
       console.log('[Main] Window finished loading while connected. Sending current state.');
-      mainWindow?.webContents.send('client-connected', { ip: connectedClientIp });
+      safeSendToWindow('client-connected', { ip: connectedClientIp });
       
       // Send the last known status updates for each type
       if (lastBatteryUpdate) {
           console.log('[Main] Sending last known BATTERY update to new window.');
-          mainWindow?.webContents.send('status-update', lastBatteryUpdate);
+          safeSendToWindow('status-update', lastBatteryUpdate);
       }
       if (lastLocationUpdate) {
           console.log('[Main] Sending last known LOCATION update to new window.');
-          mainWindow?.webContents.send('status-update', lastLocationUpdate);
+          safeSendToWindow('status-update', lastLocationUpdate);
       }
       if (lastSignalUpdate) {
           console.log('[Main] Sending last known SIGNAL update to new window.');
-          mainWindow?.webContents.send('status-update', lastSignalUpdate);
+          safeSendToWindow('status-update', lastSignalUpdate);
       }
     } else {
       console.log('[Main] Window finished loading, client not connected.');
@@ -66,7 +83,7 @@ function handleClientConnection(clientWs: WebSocket, clientIp: string) {
     console.log(`[Main] Handling established connection to client: ${clientIp}`);
 
     // Notify renderer about connection
-    mainWindow?.webContents.send('client-connected', { ip: clientIp });
+    safeSendToWindow('client-connected', { ip: clientIp });
 
     // Message handling is now done inside StatusServer, 
     // but we could add more handlers here if needed.
@@ -103,7 +120,7 @@ app.whenReady().then(() => {
     lastSignalUpdate = null;
 
     // Notify renderer about connection
-    mainWindow?.webContents.send('client-connected', { ip: clientIp });
+    safeSendToWindow('client-connected', { ip: clientIp });
   });
 
   statusServer.on('statusUpdate', (update: StatusUpdate) => {
@@ -120,7 +137,7 @@ app.whenReady().then(() => {
         break;
     }
     console.log(`[Main] Forwarding ${update.evt} update to renderer.`);
-    mainWindow?.webContents.send('status-update', update);
+    safeSendToWindow('status-update', update);
   });
   
   statusServer.on('clientDisconnected', (clientIp: string) => {
@@ -131,7 +148,7 @@ app.whenReady().then(() => {
     lastBatteryUpdate = null;
     lastLocationUpdate = null;
     lastSignalUpdate = null;
-    mainWindow?.webContents.send('client-disconnected', { ip: clientIp });
+    safeSendToWindow('client-disconnected', { ip: clientIp });
   });
 
   statusServer.on('error', (error) => {
@@ -145,7 +162,7 @@ app.whenReady().then(() => {
     lastBatteryUpdate = null;
     lastLocationUpdate = null;
     lastSignalUpdate = null;
-    mainWindow?.webContents.send('client-disconnected', { ip: previousIp }); // Send disconnect event on error too
+    safeSendToWindow('client-disconnected', { ip: previousIp }); // Send disconnect event on error too
   });
 
   // Handle external link opening
@@ -162,14 +179,14 @@ app.whenReady().then(() => {
     const success = statusServer.sendCommand(command);
     if (!success) {
       // Notify the renderer that the command failed
-      mainWindow?.webContents.send('command-status', { 
+      safeSendToWindow('command-status', { 
         success: false, 
         command, 
         reason: 'Failed to send command. No active connection or error occurred.' 
       });
     } else {
       // Optionally notify success
-      mainWindow?.webContents.send('command-status', { success: true, command });
+      safeSendToWindow('command-status', { success: true, command });
     }
   });
 
@@ -215,7 +232,7 @@ app.whenReady().then(() => {
         fs.writeFileSync(filePath, JSON.stringify(exportData, null, 2));
         
         // Notify the renderer that the export was successful
-        mainWindow?.webContents.send('export-status', { 
+        safeSendToWindow('export-status', { 
           success: true, 
           filePath 
         });
@@ -223,14 +240,14 @@ app.whenReady().then(() => {
         console.log(`[Main] Data exported to: ${filePath}`);
       } else {
         console.log('[Main] Export canceled by user');
-        mainWindow?.webContents.send('export-status', { 
+        safeSendToWindow('export-status', { 
           success: false, 
           reason: 'Export canceled by user' 
         });
       }
     } catch (error) {
       console.error('[Main] Error exporting data:', error);
-      mainWindow?.webContents.send('export-status', { 
+      safeSendToWindow('export-status', { 
         success: false, 
         reason: error instanceof Error ? error.message : String(error) 
       });

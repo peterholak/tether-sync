@@ -1,10 +1,18 @@
+# tether-sync
+
+*The result of me trying out Cursor and Claude Code one random day. When going somewhere by train where the internet connection is spotty on the way, this lets you conveniently view the status from the laptop without having to check status on the phone. It also lets you see the phone's battery life and location, and perhaps record places and time when the connection drops out. The phone part only supports Android.*
+
+*In true vibe coding fashion, I didn't actually read the code (much), there may be bugs and other nonsense, no guarantees (that includes the rest of this README).*
+
+![screenshot](/tether-sync-desktop/screenshot.png)
+
 ## Communication Protocol
 
 The communication between the `test-client` (phone) and the `tether-sync-desktop` application (server/laptop) follows this sequence:
 
 1.  **Discovery (UDP Broadcast OR Direct TCP):**
     *   **Method A (UDP Broadcast):** The client broadcasts a UDP message `HELLO port=<client_ws_port> secret=<shared_secret>` on the discovery port (default 5958) over the local network (e.g., to `192.168.43.255`).
-    *   **Method B (Direct TCP):** The client opens a direct TCP connection to the server's IP address on the discovery port (default 5958) and sends the *exact same* `HELLO port=<client_ws_port> secret=<shared_secret>` message string, followed by a newline character (`\n`). The TCP connection is then closed by the server.
+    *   **Method B (Direct TCP, useful for Android emulator):** The client opens a direct TCP connection to the server's IP address on the discovery port (default 5958) and sends the *exact same* `HELLO port=<client_ws_port> secret=<shared_secret>` message string, followed by a newline character (`\n`). The TCP connection is then closed by the server.
     *   The server listens for *both* incoming UDP packets and incoming TCP connections on the discovery port.
     *   Upon receiving a valid `HELLO` message via either UDP or TCP (matching the configured secret), the server notes the client's source IP address (from UDP sender info or TCP remote address) and the `client_ws_port` from the message.
 

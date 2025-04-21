@@ -52,6 +52,13 @@ interface CommunicationLogEntry {
   data: any;
 }
 
+// Add this helper function near the top of the file
+function isWindowClosedError(error: any): boolean {
+  return error.message?.includes('Object has been destroyed') || 
+         error.message?.includes('WebContents is destroyed') ||
+         error.message?.includes('window is closed');
+}
+
 export class StatusServer extends EventEmitter {
   // No longer a server, but manages the single client connection
   private activeClientConnection: WebSocket | null = null;
@@ -130,6 +137,10 @@ export class StatusServer extends EventEmitter {
 
     // Handle errors during connection or communication
     ws.on('error', (error) => {
+      if (isWindowClosedError(error)) {
+        // Silently ignore window closed errors
+        return;
+      }
       console.error(`[StatusServer] WebSocket connection error for ${this.activeClientIp || ip}:`, error.message);
       // Log error event
       this.logCommunication('received', { event: 'CONNECTION_ERROR', error: error.message });
@@ -232,6 +243,10 @@ export class StatusServer extends EventEmitter {
       console.log(`[StatusServer] Command ${command} sent successfully`);
       return true;
     } catch (error) {
+      if (isWindowClosedError(error)) {
+        // Silently ignore window closed errors
+        return false;
+      }
       const errorMessage = error instanceof Error ? error.message : String(error);
       console.error(`[StatusServer] Failed to send command: ${errorMessage}`);
       return false;
