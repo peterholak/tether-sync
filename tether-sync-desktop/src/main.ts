@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, shell, dialog } from 'electron';
 import path from 'path';
 import { DiscoveryServer } from './discovery-server';
-import { StatusServer, StatusUpdate } from './status-server';
+import { StatusServer, StatusUpdate, BatteryUpdate, LocationUpdate, SignalUpdate } from './status-server';
 import WebSocket from 'ws';
 import fs from 'fs';
 
@@ -12,6 +12,14 @@ const SECRET = 'your-secret-here'; // In production, this should be securely sto
 let mainWindow: BrowserWindow | null = null;
 let discoveryServer: DiscoveryServer;
 let statusServer: StatusServer;
+
+// --- State Tracking --- 
+let isClientConnected: boolean = false;
+let connectedClientIp: string | null = null;
+// Store the last known state for EACH type
+let lastBatteryUpdate: BatteryUpdate | null = null;
+let lastLocationUpdate: LocationUpdate | null = null;
+let lastSignalUpdate: SignalUpdate | null = null;
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -25,6 +33,33 @@ function createWindow(): void {
   });
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
+
+  // Send current state AFTER the window has loaded
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (isClientConnected && connectedClientIp) {
+      console.log('[Main] Window finished loading while connected. Sending current state.');
+      mainWindow?.webContents.send('client-connected', { ip: connectedClientIp });
+      
+      // Send the last known status updates for each type
+      if (lastBatteryUpdate) {
+          console.log('[Main] Sending last known BATTERY update to new window.');
+          mainWindow?.webContents.send('status-update', lastBatteryUpdate);
+      }
+      if (lastLocationUpdate) {
+          console.log('[Main] Sending last known LOCATION update to new window.');
+          mainWindow?.webContents.send('status-update', lastLocationUpdate);
+      }
+      if (lastSignalUpdate) {
+          console.log('[Main] Sending last known SIGNAL update to new window.');
+          mainWindow?.webContents.send('status-update', lastSignalUpdate);
+      }
+    } else {
+      console.log('[Main] Window finished loading, client not connected.');
+    }
+  });
+
+  // Optional: Clear mainWindow on close to prevent potential issues
+  // mainWindow.on('closed', () => { mainWindow = null; }); 
 }
 
 function handleClientConnection(clientWs: WebSocket, clientIp: string) {
@@ -46,8 +81,11 @@ app.whenReady().then(() => {
   discoveryServer = new DiscoveryServer(DISCOVERY_PORT, SECRET);
   discoveryServer.on('clientDiscovered', (client: { ip: string; port: number }) => {
     console.log(`[Main] Discovered client via UDP or TCP: ${client.ip}:${client.port}`);
-    // Initiate connection using StatusServer
-    statusServer?.connectToClient(client.ip, client.port);
+    if (!isClientConnected) {
+      statusServer?.connectToClient(client.ip, client.port);
+    } else {
+      console.log('[Main] Already connected, ignoring discovery.');
+    }
   });
   discoveryServer.start();
 
@@ -57,23 +95,57 @@ app.whenReady().then(() => {
   // Listen for events FROM StatusServer regarding the connection lifecycle
   statusServer.on('clientConnected', (clientWs: WebSocket, clientIp: string) => {
     console.log(`[Main] StatusServer confirmed connection to: ${clientIp}`);
-    handleClientConnection(clientWs, clientIp); // Pass WS and IP to handler (though handler might not need WS now)
+    isClientConnected = true;
+    connectedClientIp = clientIp;
+    // Clear last statuses on new connection
+    lastBatteryUpdate = null; 
+    lastLocationUpdate = null;
+    lastSignalUpdate = null;
+
+    // Notify renderer about connection
+    mainWindow?.webContents.send('client-connected', { ip: clientIp });
   });
 
   statusServer.on('statusUpdate', (update: StatusUpdate) => {
-    // StatusServer validated the update, just forward it
-    console.log('[Main] Forwarding status update to renderer:', update.evt);
+    // Store the latest update based on its type
+    switch (update.evt) {
+      case 'BATTERY':
+        lastBatteryUpdate = update;
+        break;
+      case 'LOC':
+        lastLocationUpdate = update;
+        break;
+      case 'SIGNAL':
+        lastSignalUpdate = update;
+        break;
+    }
+    console.log(`[Main] Forwarding ${update.evt} update to renderer.`);
     mainWindow?.webContents.send('status-update', update);
   });
   
   statusServer.on('clientDisconnected', (clientIp: string) => {
     console.log(`[Main] StatusServer reported disconnection for: ${clientIp}`);
+    isClientConnected = false;
+    connectedClientIp = null;
+    // Clear statuses on disconnect
+    lastBatteryUpdate = null;
+    lastLocationUpdate = null;
+    lastSignalUpdate = null;
     mainWindow?.webContents.send('client-disconnected', { ip: clientIp });
   });
 
   statusServer.on('error', (error) => {
     // This might capture connection errors from StatusServer now
     console.error("[Main] StatusServer Error event:", error);
+    // Consider if this should also trigger a disconnect state update
+    const previousIp = connectedClientIp; // Store IP before clearing
+    isClientConnected = false; 
+    connectedClientIp = null;
+    // Clear statuses on error
+    lastBatteryUpdate = null;
+    lastLocationUpdate = null;
+    lastSignalUpdate = null;
+    mainWindow?.webContents.send('client-disconnected', { ip: previousIp }); // Send disconnect event on error too
   });
 
   // Handle external link opening
@@ -109,12 +181,24 @@ app.whenReady().then(() => {
       // Get the data from the status server
       const exportData = statusServer.getExportData();
       
-      // Format timestamps for filename (removing colons and using shorter format)
-      const startTime = exportData.sessionStartTime.replace(/[:\.]/g, '-').substring(0, 19);
-      const exportTime = exportData.exportTime.replace(/[:\.]/g, '-').substring(0, 19);
+      // Function to format Date object to YYYYMMDD_HHMMSS local time
+      const formatLocalDateForFilename = (isoString: string): string => {
+        const date = new Date(isoString);
+        const year = date.getFullYear();
+        const month = (date.getMonth() + 1).toString().padStart(2, '0');
+        const day = date.getDate().toString().padStart(2, '0');
+        const hours = date.getHours().toString().padStart(2, '0');
+        const minutes = date.getMinutes().toString().padStart(2, '0');
+        const seconds = date.getSeconds().toString().padStart(2, '0');
+        return `${year}${month}${day}_${hours}${minutes}${seconds}`;
+      };
+
+      // Format timestamps for filename using local time
+      const startTimeLocal = formatLocalDateForFilename(exportData.sessionStartTime);
+      const exportTimeLocal = formatLocalDateForFilename(exportData.exportTime);
       
-      // Default filename
-      const defaultFilename = `tether-sync-data_${startTime}_to_${exportTime}.json`;
+      // Default filename using local times
+      const defaultFilename = `tether-sync-data_localtime_${startTimeLocal}_to_${exportTimeLocal}.json`;
       
       // Show save dialog
       const { canceled, filePath } = await dialog.showSaveDialog(mainWindow!, {

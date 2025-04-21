@@ -27,17 +27,17 @@ interface BaseUpdate {
 }
 
 // Specific update event types
-interface BatteryUpdate extends BaseUpdate {
+export interface BatteryUpdate extends BaseUpdate {
     evt: 'BATTERY';
     battery: BatteryInfo;
 }
 
-interface LocationUpdate extends BaseUpdate {
+export interface LocationUpdate extends BaseUpdate {
     evt: 'LOC';
     location: LocationInfo;
 }
 
-interface SignalUpdate extends BaseUpdate {
+export interface SignalUpdate extends BaseUpdate {
     evt: 'SIGNAL';
     signal: SignalInfo; // Embed the SignalInfo directly or use the interface name
 }
