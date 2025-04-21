@@ -289,6 +289,24 @@ class TetherSyncService : Service() {
                         batteryMonitor.checkAndSendCurrentBattery()
                         signalMonitor.checkAndSendCurrentSignal()
                         
+                        // Check if there's a location available (even older ones are ok for regular updates)
+                        serviceScope.launch {
+                            try {
+                                // For periodic updates, we can use locations up to 30 minutes old
+                                val locationUpdate = locationMonitor.getRecentLocationIfAvailable(maxAgeMs = 30 * 60 * 1000)
+                                if (locationUpdate != null) {
+                                    Log.d(TAG, "Including available location with periodic update")
+                                    // Location update is already sent to clients by the locationMonitor
+                                } else {
+                                    // For regular updates, we'll use even older locations if available
+                                    locationMonitor.getLastLocation()
+                                    Log.d(TAG, "Including last known location with periodic update")
+                                }
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Error checking for location", e)
+                            }
+                        }
+                        
                         // lastUpdateTime will be updated by the sendUpdateToClients() function
                     }
                     
@@ -393,8 +411,18 @@ class TetherSyncService : Service() {
             // 2. Network type changes (LTE/5G/3G/etc.)
             if (statusChanged || networkTypeChanged) {
                 Log.d(TAG, "Getting location due to signal change")
-                // Get a high-accuracy location
-                val locationUpdate = locationMonitor.getHighAccuracyLocation()
+                // First check if there's a very recent location available
+                val recentLocation = locationMonitor.getRecentLocationIfAvailable(maxAgeMs = 30 * 1000) // 30 seconds max age
+                
+                if (recentLocation != null) {
+                    // Use the very recent location
+                    Log.d(TAG, "Using very recent location for signal change update")
+                } else {
+                    // No very recent location available, request a high-accuracy location
+                    Log.d(TAG, "No very recent location available, requesting high-accuracy location")
+                    val locationUpdate = locationMonitor.getHighAccuracyLocation()
+                }
+                
                 // Update the timestamp since we just got a location update
                 lastUpdateTime = System.currentTimeMillis()
             }
@@ -459,6 +487,8 @@ class TetherSyncService : Service() {
                 
                 // 3. Get an initial location only if we have active clients
                 if (webSocketServer.hasConnectedClients()) {
+                    // For initial state, we can use any available location
+                    // Don't request a new location - just use whatever is already available
                     locationMonitor.getLastLocation() // Use last known to avoid GPS delay
                 }
                 

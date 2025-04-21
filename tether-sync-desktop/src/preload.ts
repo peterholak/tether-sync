@@ -44,6 +44,7 @@ export interface ElectronAPI {
   onStatusUpdate: (callback: (update: StatusUpdate) => void) => void; // Use the updated StatusUpdate type
   onClientConnected: (callback: (clientInfo: { ip?: string }) => void) => void;
   onClientDisconnected: (callback: (clientInfo: { ip?: string }) => void) => void;
+  openExternalLink: (url: string) => void; // Add new function to open links in browser
 }
 
 // Expose protected methods that allow the renderer process to use
@@ -60,5 +61,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   onClientDisconnected: (callback: (clientInfo: { ip?: string }) => void) => {
       ipcRenderer.on('client-disconnected', (_, clientInfo) => callback(clientInfo));
+  },
+  openExternalLink: (url: string) => {
+    ipcRenderer.send('open-external-link', url);
   }
 }); 

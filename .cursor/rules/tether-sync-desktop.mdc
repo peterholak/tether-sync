@@ -1,0 +1,6 @@
+---
+description: 
+globs: tether-sync-desktop/**
+alwaysApply: false
+---
+do not edit any files in the dist/ output, edit the source files in src/

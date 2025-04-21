@@ -132,6 +132,41 @@ class LocationMonitor(private val context: Context) {
     }
     
     /**
+     * Get the last known location only if it's recent (within maxAgeMs)
+     * This is a battery-efficient way to piggyback on location requests from other apps
+     * Returns null if no recent location is available
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun getRecentLocationIfAvailable(maxAgeMs: Long = 5 * 60 * 1000): LocationUpdate? = withContext(Dispatchers.IO) {
+        try {
+            val location = fusedLocationClient.lastLocation.await()
+            
+            if (location != null) {
+                val locationAge = System.currentTimeMillis() - location.time
+                
+                if (locationAge <= maxAgeMs) {
+                    // Location is recent enough, use it
+                    val update = createLocationUpdate(location)
+                    _locationUpdates.emit(update)
+                    Log.d(TAG, "Using recent location (${locationAge/1000}s old)")
+                    return@withContext update
+                } else {
+                    // Location is too old
+                    Log.d(TAG, "Last location is too old (${locationAge/1000}s old)")
+                    return@withContext null
+                }
+            } else {
+                // No location available
+                Log.d(TAG, "No last location available")
+                return@withContext null
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error getting last location", e)
+            return@withContext null
+        }
+    }
+    
+    /**
      * Start continuous location tracking (rarely needed - typically just for debugging
      * or specific scenarios)
      */

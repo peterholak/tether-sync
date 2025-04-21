@@ -91,6 +91,8 @@
         <span>Coordinates: <span id="locationCoords">Unknown</span></span>
         <span id="locationAccuracy" style="display: none;"> (±<span id="accuracyValue">?</span>m)</span>
         <br>
+        <button id="openMapsButton" style="display: none; margin-top: 5px; padding: 4px 8px;">View on Google Maps</button>
+        <br>
         <span id="locationTimestamp" style="font-size: 0.8em; color: #666; display: none;">Timestamp: <span id="timestampValue"></span></span>
       </div>
     </div>
@@ -156,14 +158,29 @@
         const accuracyValueSpan = document.getElementById('accuracyValue');
         const timestampSpan = document.getElementById('locationTimestamp');
         const timestampValueSpan = document.getElementById('timestampValue');
+        const mapsButton = document.getElementById('openMapsButton');
 
-        if (!locationStatusDiv || !coordsSpan || !accuracySpan || !accuracyValueSpan || !timestampSpan || !timestampValueSpan) {
+        if (!locationStatusDiv || !coordsSpan || !accuracySpan || !accuracyValueSpan || 
+            !timestampSpan || !timestampValueSpan || !mapsButton) {
             console.error('[Renderer] UI elements for location status not found!');
             return;
         }
 
         if (location && location.lat !== undefined && location.lon !== undefined) {
             coordsSpan.textContent = `${location.lat.toFixed(4)}, ${location.lon.toFixed(4)}`;
+            
+            // Set up Google Maps button
+            mapsButton.style.display = 'inline-block';
+            mapsButton.onclick = () => {
+                const mapsUrl = `https://www.google.com/maps?q=${location.lat},${location.lon}`;
+                console.log('[Renderer] Opening map at:', mapsUrl);
+                if (window.electronAPI && typeof window.electronAPI.openExternalLink === 'function') {
+                    window.electronAPI.openExternalLink(mapsUrl);
+                } else {
+                    console.error('[Renderer] openExternalLink not available');
+                }
+            };
+            
             if (location.acc !== null && location.acc !== undefined) {
                 accuracyValueSpan.textContent = location.acc;
                 accuracySpan.style.display = 'inline';
@@ -188,6 +205,7 @@
             coordsSpan.textContent = 'Unknown';
             accuracySpan.style.display = 'none';
             timestampSpan.style.display = 'none';
+            mapsButton.style.display = 'none';
         }
     }
 

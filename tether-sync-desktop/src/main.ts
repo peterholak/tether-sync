@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import path from 'path';
 import { DiscoveryServer } from './discovery-server';
 import { StatusServer, StatusUpdate } from './status-server';
@@ -73,6 +73,14 @@ app.whenReady().then(() => {
   statusServer.on('error', (error) => {
     // This might capture connection errors from StatusServer now
     console.error("[Main] StatusServer Error event:", error);
+  });
+
+  // Handle external link opening
+  ipcMain.on('open-external-link', (_, url) => {
+    console.log(`[Main] Opening external URL: ${url}`);
+    shell.openExternal(url).catch(err => {
+      console.error(`[Main] Failed to open external URL: ${err.message}`);
+    });
   });
 
   createWindow();
