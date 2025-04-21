@@ -1,8 +1,10 @@
 # tether-sync
 
-*The result of me trying out Cursor and Claude Code one random day. When going somewhere by train where the internet connection is spotty on the way, this lets you conveniently view the status from the laptop without having to check status on the phone. It also lets you see the phone's battery life and location, and perhaps record places and time when the connection drops out (it automatically requests location in such places). The phone part only supports Android.*
+*The result of me trying out Cursor and Claude Code one random day (with some extra help from the ChatGPT desktop app). When going somewhere by train where the internet connection is spotty on the way, this lets you conveniently view the status from the laptop without having to check status on the phone. It also lets you see the phone's battery life and location, and perhaps record places and time when the connection drops out (it automatically requests location in such places). The phone part only supports Android. License: GPLv3*
 
 *In true vibe coding fashion, I didn't actually read the code (much), there may be bugs and other nonsense, no guarantees (that includes the rest of this README).*
+
+*To run it, you'll have to build it yourself, the laptop part is `tether-sync-desktop` (use `npm run build` and `npm start`), phone part is `tether-sync-android` (regular Android project, open in Android Studio or use gradle).*
 
 ![screenshot](/tether-sync-desktop/screenshot.png)
 
