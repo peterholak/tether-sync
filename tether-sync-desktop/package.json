@@ -1,0 +1,28 @@
+{
+  "name": "tether-sync-desktop",
+  "version": "1.0.0",
+  "main": "dist/main.js",
+  "scripts": {
+    "start": "npm run build && electron .",
+    "build": "tsc && cp -r src/*.html dist/",
+    "watch": "tsc -w",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "devDependencies": {
+    "@types/electron": "^1.6.10",
+    "@types/express": "^5.0.1",
+    "@types/node": "^20.11.24",
+    "@types/ws": "^8.18.1",
+    "electron": "^35.2.0",
+    "electron-builder": "^24.13.3",
+    "typescript": "^5.3.3",
+    "ws": "^8.18.1"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}

@@ -1,0 +1,64 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+// Replicate or import the detailed StatusUpdate types from status-server.ts
+// For simplicity here, we redefine. In a larger project, share types.
+interface BatteryInfo {
+    level: number;
+    charging: boolean;
+}
+
+interface LocationInfo {
+    lat: number;
+    lon: number;
+    acc: number | null;
+    timestamp?: string; // Optional ISO 8601 timestamp string
+}
+
+interface SignalInfo {
+    dbm: number;        // Signal strength in dBm
+    status: string;     // e.g., "IN_SERVICE", "OUT_OF_SERVICE", "ROAMING"
+    type: string;       // e.g., "LTE", "5G_NR", "UNKNOWN"
+}
+
+interface BaseUpdate {
+    t: number; // Unix timestamp (seconds or milliseconds)
+}
+interface BatteryUpdate extends BaseUpdate {
+    evt: 'BATTERY';
+    battery: BatteryInfo;
+}
+interface LocationUpdate extends BaseUpdate {
+    evt: 'LOC';
+    location: LocationInfo;
+}
+interface SignalUpdate extends BaseUpdate {
+    evt: 'SIGNAL';
+    signal: SignalInfo;
+}
+export type StatusUpdate = BatteryUpdate | LocationUpdate | SignalUpdate;
+// End of type definitions
+
+// Define the shape of the API object exposed to the renderer
+export interface ElectronAPI {
+  onClientDiscovered: (callback: (client: { ip: string; port: number }) => void) => void;
+  onStatusUpdate: (callback: (update: StatusUpdate) => void) => void; // Use the updated StatusUpdate type
+  onClientConnected: (callback: (clientInfo: { ip?: string }) => void) => void;
+  onClientDisconnected: (callback: (clientInfo: { ip?: string }) => void) => void;
+}
+
+// Expose protected methods that allow the renderer process to use
+// the ipcRenderer without exposing the entire object
+contextBridge.exposeInMainWorld('electronAPI', {
+  onClientDiscovered: (callback: (client: { ip: string; port: number }) => void) => {
+    ipcRenderer.on('client-discovered', (_, client) => callback(client));
+  },
+  onStatusUpdate: (callback: (update: StatusUpdate) => void) => { // Use the updated StatusUpdate type
+    ipcRenderer.on('status-update', (_, update) => callback(update));
+  },
+  onClientConnected: (callback: (clientInfo: { ip?: string }) => void) => {
+      ipcRenderer.on('client-connected', (_, clientInfo) => callback(clientInfo));
+  },
+  onClientDisconnected: (callback: (clientInfo: { ip?: string }) => void) => {
+      ipcRenderer.on('client-disconnected', (_, clientInfo) => callback(clientInfo));
+  }
+}); 

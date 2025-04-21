@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Tether Sync Desktop</title>
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline';">
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+      margin: 20px;
+      color: #333;
+    }
+    .status {
+      padding: 10px;
+      margin: 10px 0;
+      border-radius: 4px;
+    }
+    .disconnected {
+      background-color: #ffebee;
+      color: #c62828;
+    }
+    .connected {
+      background-color: #e8f5e9;
+      color: #2e7d32;
+    }
+    .info-card {
+      background-color: #f5f5f5;
+      border-radius: 4px;
+      padding: 15px;
+      margin: 10px 0;
+    }
+    .signal-indicator {
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      margin-right: 5px;
+    }
+    .signal-good {
+      background-color: #4caf50;
+    }
+    .signal-poor {
+      background-color: #ff9800;
+    }
+    .signal-none {
+      background-color: #f44336;
+    }
+    .battery-indicator {
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      margin-right: 5px;
+    }
+    .charging {
+      color: #2196f3;
+    }
+  </style>
+</head>
+<body>
+  <h1>Tether Sync</h1>
+  <div id="status" class="status disconnected">
+    Waiting for phone connection...
+  </div>
+  <div id="clientInfo" style="display: none;">
+    <p>Connected to: <span id="clientIp"></span></p>
+  </div>
+
+  <div id="statusInfo" style="display: none;">
+    <div class="info-card">
+      <h3>Signal Status</h3>
+      <div id="signalStatus">
+        <span class="signal-indicator signal-none"></span>
+        <span>Strength: <span id="signalDb">N/A</span> dBm</span> | 
+        <span>Status: <span id="networkStatus">Unknown</span></span> | 
+        <span>Type: <span id="networkType">Unknown</span></span>
+      </div>
+    </div>
+
+    <div class="info-card">
+      <h3>Battery Status</h3>
+      <div id="batteryStatus">
+        <span class="battery-indicator">🔋</span>
+        <span>Level: <span id="batteryLevel">Unknown</span>%</span>
+        <span id="batteryCharging" style="display: none;">(Charging)</span>
+      </div>
+    </div>
+
+    <div class="info-card">
+      <h3>Location</h3>
+      <div id="locationStatus">
+        <span>Coordinates: <span id="locationCoords">Unknown</span></span>
+        <span id="locationAccuracy" style="display: none;"> (±<span id="accuracyValue">?</span>m)</span>
+        <br>
+        <span id="locationTimestamp" style="font-size: 0.8em; color: #666; display: none;">Timestamp: <span id="timestampValue"></span></span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function updateSignalStatus(signal) {
+        const signalStatusDiv = document.getElementById('signalStatus');
+        const indicator = signalStatusDiv.querySelector('.signal-indicator');
+        const signalDbSpan = document.getElementById('signalDb');
+        const networkStatusSpan = document.getElementById('networkStatus');
+        const networkTypeSpan = document.getElementById('networkType');
+
+        if (!signalStatusDiv || !indicator || !signalDbSpan || !networkStatusSpan || !networkTypeSpan) {
+            console.error('[Renderer] UI elements for signal status not found!');
+            return;
+        }
+
+        signalDbSpan.textContent = signal.dbm ?? 'N/A';
+        networkStatusSpan.textContent = signal.status ?? 'Unknown';
+        networkTypeSpan.textContent = signal.type ?? 'Unknown';
+
+        // Update indicator based on dBm (example thresholds, adjust as needed)
+        // Based on typical LTE RSRP ranges
+        if (signal.status !== 'IN_SERVICE' && signal.status !== 'ROAMING') { // Or check specific non-service statuses
+            indicator.className = 'signal-indicator signal-none';
+        } else if (signal.dbm >= -90) {
+            indicator.className = 'signal-indicator signal-good';
+        } else if (signal.dbm >= -105) {
+            indicator.className = 'signal-indicator signal-poor'; // Consider an intermediate state
+        } else { // Below -105 dBm
+            indicator.className = 'signal-indicator signal-none'; // Or a 'very poor' state
+        }
+    }
+
+    function updateBatteryStatus(battery) {
+        const batteryStatusDiv = document.getElementById('batteryStatus');
+        const indicator = batteryStatusDiv.querySelector('.battery-indicator');
+        const levelSpan = document.getElementById('batteryLevel');
+        const chargingSpan = document.getElementById('batteryCharging');
+
+        if (!batteryStatusDiv || !indicator || !levelSpan || !chargingSpan) {
+             console.error('[Renderer] UI elements for battery status not found!');
+             return;
+        }
+
+        indicator.textContent = battery.level > 20 ? '🔋' : '🪫';
+        levelSpan.textContent = battery.level ?? 'Unknown';
+        
+        if (battery.charging) {
+            indicator.classList.add('charging');
+            chargingSpan.style.display = 'inline';
+        } else {
+            indicator.classList.remove('charging');
+            chargingSpan.style.display = 'none';
+        }
+    }
+
+    function updateLocation(location) {
+        const locationStatusDiv = document.getElementById('locationStatus');
+        const coordsSpan = document.getElementById('locationCoords');
+        const accuracySpan = document.getElementById('locationAccuracy');
+        const accuracyValueSpan = document.getElementById('accuracyValue');
+        const timestampSpan = document.getElementById('locationTimestamp');
+        const timestampValueSpan = document.getElementById('timestampValue');
+
+        if (!locationStatusDiv || !coordsSpan || !accuracySpan || !accuracyValueSpan || !timestampSpan || !timestampValueSpan) {
+            console.error('[Renderer] UI elements for location status not found!');
+            return;
+        }
+
+        if (location && location.lat !== undefined && location.lon !== undefined) {
+            coordsSpan.textContent = `${location.lat.toFixed(4)}, ${location.lon.toFixed(4)}`;
+            if (location.acc !== null && location.acc !== undefined) {
+                accuracyValueSpan.textContent = location.acc;
+                accuracySpan.style.display = 'inline';
+            } else {
+                accuracySpan.style.display = 'none';
+            }
+            if (location.timestamp) {
+                try {
+                    // Attempt to format the timestamp nicely
+                    timestampValueSpan.textContent = new Date(location.timestamp).toLocaleString();
+                    timestampSpan.style.display = 'block';
+                } catch (e) {
+                    // Fallback if timestamp is invalid
+                    timestampValueSpan.textContent = location.timestamp; // Show raw string
+                    timestampSpan.style.display = 'block'; 
+                }
+            } else {
+                 timestampSpan.style.display = 'none';
+            }
+
+        } else {
+            coordsSpan.textContent = 'Unknown';
+            accuracySpan.style.display = 'none';
+            timestampSpan.style.display = 'none';
+        }
+    }
+
+    // Declare the electronAPI object for TypeScript awareness in the script tag
+    // Note: This assumes preload script successfully exposes electronAPI
+    /* global window */
+
+    // Listener for initial discovery (LOGGING ONLY)
+    if (window.electronAPI && typeof window.electronAPI.onClientDiscovered === 'function') {
+      window.electronAPI.onClientDiscovered((client) => {
+        console.log(`[Renderer] Received 'client-discovered':`, client);
+        // NO UI updates here
+      });
+    } else {
+      console.error('[Renderer] window.electronAPI.onClientDiscovered not found!');
+    }
+
+    // Listener for ACTUAL connection via WebSocket
+    if (window.electronAPI && typeof window.electronAPI.onClientConnected === 'function') {
+      window.electronAPI.onClientConnected((clientInfo) => {
+        console.log(`[Renderer] Received 'client-connected':`, clientInfo);
+        const status = document.getElementById('status');
+        const clientInfoDiv = document.getElementById('clientInfo');
+        const statusInfoDiv = document.getElementById('statusInfo');
+        const clientIpSpan = document.getElementById('clientIp');
+
+        if (!status || !clientInfoDiv || !statusInfoDiv || !clientIpSpan) {
+          console.error('[Renderer] UI elements not found for connection update!');
+          return;
+        }
+        console.log('[Renderer] Updating UI to connected state.');
+        status.textContent = 'Phone Connected!';
+        status.className = 'status connected';
+
+        clientInfoDiv.style.display = 'block';
+        statusInfoDiv.style.display = 'block';
+        clientIpSpan.textContent = clientInfo.ip || 'unknown';
+      });
+    } else {
+       console.error('[Renderer] window.electronAPI.onClientConnected not found!');
+    }
+
+    // Listener for DISCONNECTION
+    if (window.electronAPI && typeof window.electronAPI.onClientDisconnected === 'function') {
+      window.electronAPI.onClientDisconnected((clientInfo) => {
+        console.log(`[Renderer] Received 'client-disconnected':`, clientInfo);
+        const status = document.getElementById('status');
+        const clientInfoDiv = document.getElementById('clientInfo');
+        const statusInfoDiv = document.getElementById('statusInfo');
+
+        if (!status || !clientInfoDiv || !statusInfoDiv) {
+          console.error('[Renderer] UI elements not found for disconnection update!');
+          return;
+        }
+        console.log('[Renderer] Updating UI to disconnected state.');
+        status.textContent = 'Waiting for phone connection...';
+        status.className = 'status disconnected';
+
+        clientInfoDiv.style.display = 'none';
+        statusInfoDiv.style.display = 'none';
+      });
+    } else {
+      console.error('[Renderer] window.electronAPI.onClientDisconnected not found!');
+    }
+
+    // Listener for status updates
+    if (window.electronAPI && typeof window.electronAPI.onStatusUpdate === 'function') {
+      window.electronAPI.onStatusUpdate((update) => {
+        console.log(`[Renderer] Received 'status-update':`, update);
+        
+        switch (update.evt) {
+            case 'SIGNAL':
+                if (update.signal) updateSignalStatus(update.signal);
+                break;
+            case 'BATTERY':
+                if (update.battery) updateBatteryStatus(update.battery);
+                break;
+            case 'LOC':
+                if (update.location) updateLocation(update.location);
+                break;
+            default:
+                console.warn('[Renderer] Received unknown status update event type:', update);
+        }
+      });
+    } else {
+      console.error('[Renderer] window.electronAPI.onStatusUpdate not found!');
+    }
+
+    console.log('[Renderer] Initializing listeners.');
+  </script>
+</body>
+</html> 
