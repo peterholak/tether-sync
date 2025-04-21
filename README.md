@@ -1,6 +1,6 @@
 # tether-sync
 
-*The result of me trying out Cursor and Claude Code one random day. When going somewhere by train where the internet connection is spotty on the way, this lets you conveniently view the status from the laptop without having to check status on the phone. It also lets you see the phone's battery life and location, and perhaps record places and time when the connection drops out. The phone part only supports Android.*
+*The result of me trying out Cursor and Claude Code one random day. When going somewhere by train where the internet connection is spotty on the way, this lets you conveniently view the status from the laptop without having to check status on the phone. It also lets you see the phone's battery life and location, and perhaps record places and time when the connection drops out (it automatically requests location in such places). The phone part only supports Android.*
 
 *In true vibe coding fashion, I didn't actually read the code (much), there may be bugs and other nonsense, no guarantees (that includes the rest of this README).*
 
