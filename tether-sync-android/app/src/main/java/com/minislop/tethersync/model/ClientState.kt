@@ -16,6 +16,25 @@ object ClientState {
     private val _connectedClients = MutableStateFlow(0)
     val connectedClients: StateFlow<Int> = _connectedClients.asStateFlow()
     
+    private val _serviceRunning = MutableStateFlow(false)
+    val serviceRunning: StateFlow<Boolean> = _serviceRunning.asStateFlow()
+    
+    // Whether the laptop is recording connection quality
+    private val _recording = MutableStateFlow(false)
+    val recording: StateFlow<Boolean> = _recording.asStateFlow()
+    
+    fun updateServiceRunning(running: Boolean) {
+        _serviceRunning.value = running
+        if (!running) {
+            _connectedClients.value = 0
+            _recording.value = false
+        }
+    }
+    
+    fun updateRecording(recording: Boolean) {
+        _recording.value = recording
+    }
+    
     /**
      * Update battery status
      */
@@ -74,7 +93,7 @@ data class ClientStateData(
     val signalDbm: Int = 0,
     val networkStatus: String = "UNKNOWN",
     val networkType: String = "UNKNOWN",
-    val batteryLevel: Int = 0,
+    val batteryLevel: Int? = null,
     val isCharging: Boolean = false,
     val location: LocationInfo? = null
 )

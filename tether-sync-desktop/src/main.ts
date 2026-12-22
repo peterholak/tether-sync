@@ -109,8 +109,10 @@ function showMapWindow(): void {
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: 800,
-    height: 600,
+    width: 760,
+    height: 760,
+    minWidth: 480,
+    minHeight: 400,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -327,6 +329,7 @@ app.whenReady().then(() => {
         console.log('[Main] Export canceled by user');
         safeSendToWindow('export-status', { 
           success: false, 
+          canceled: true,
           reason: 'Export canceled by user' 
         });
       }
