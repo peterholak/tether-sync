@@ -4,7 +4,7 @@
   "main": "dist/main.js",
   "scripts": {
     "start": "npm run build && electron .",
-    "build": "tsc && cp -r src/*.html dist/",
+    "build": "tsc && cp -r src/*.html dist/ && cp -r node_modules/leaflet/dist dist/leaflet",
     "watch": "tsc -w",
     "test": "npm run build && node --test dist/*.test.js"
   },
@@ -19,6 +19,7 @@
     "@types/ws": "^8.18.1",
     "electron": "^35.2.0",
     "electron-builder": "^24.13.3",
+    "leaflet": "^1.9.4",
     "typescript": "^5.3.3",
     "ws": "^8.18.1"
   },

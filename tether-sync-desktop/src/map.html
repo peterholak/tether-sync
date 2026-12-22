@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Tether Sync Map</title>
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline';">
+  <link rel="stylesheet" href="leaflet/leaflet.css">
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size: 14px;
+      margin: 0;
+      display: flex;
+      height: 100vh;
+      color: #333;
+    }
+    aside {
+      width: 300px;
+      box-sizing: border-box;
+      padding: 16px;
+      overflow-y: auto;
+    }
+    #map {
+      flex: 1;
+    }
+    h2 {
+      font-size: 16px;
+      margin: 0 0 8px;
+    }
+    .recording {
+      padding: 8px 0;
+      border-top: 1px solid #ddd;
+    }
+    .recording label {
+      display: flex;
+      gap: 6px;
+      font-weight: 600;
+    }
+    .details {
+      margin: 4px 0 0 22px;
+      color: #666;
+    }
+    .dropout {
+      display: block;
+      width: 100%;
+      padding: 4px 6px;
+      margin-top: 2px;
+      border: none;
+      border-radius: 4px;
+      background: none;
+      color: #c62828;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .dropout:hover:enabled {
+      background-color: #ffebee;
+    }
+    .dropout:disabled {
+      color: #999;
+      cursor: default;
+    }
+    .legend {
+      padding: 8px 10px;
+      background: white;
+      border-radius: 4px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+      line-height: 1.6;
+    }
+    .legend span {
+      display: inline-block;
+      width: 20px;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <h2>Recordings</h2>
+    <div id="recordings"></div>
+  </aside>
+  <div id="map"></div>
+
+  <script src="leaflet/leaflet.js"></script>
+  <script>
+    // Later entries are drawn on top, so that a dropout stays visible under other recordings
+    const STYLES = {
+      unknown: { label: 'Phone not connected', color: '#757575', weight: 3, dashArray: '4 8' },
+      good: { label: 'Good', color: '#2e7d32', weight: 4 },
+      slow: { label: 'Slow', color: '#fb8c00', weight: 6 },
+      down: { label: 'No internet', color: '#d50000', weight: 8 }
+    };
+
+    const map = L.map('map').setView([50, 14], 5);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+    Object.keys(STYLES).forEach((quality, i) => {
+      map.createPane(quality).style.zIndex = 410 + i;
+    });
+
+    const legend = L.control({ position: 'bottomleft' });
+    legend.onAdd = () => {
+      const div = L.DomUtil.create('div', 'legend');
+      div.innerHTML = Object.values(STYLES).reverse().map(style =>
+        `<div><span style="border-top: ${style.weight}px ${style.dashArray ? 'dashed' : 'solid'} ${style.color}"></span>${style.label}</div>`
+      ).join('');
+      return div;
+    };
+    legend.addTo(map);
+
+    // Recordings shown on the map, by file name
+    const shown = new Map();
+    let isFirstLoad = true;
+    let renderedList = null;
+
+    function formatDuration(ms) {
+      const seconds = Math.round(ms / 1000);
+      const minutes = Math.floor(seconds / 60);
+      const hours = Math.floor(minutes / 60);
+      if (hours > 0) return `${hours} h ${minutes % 60} min`;
+      if (minutes > 0) return `${minutes} min ${seconds % 60} s`;
+      return `${seconds} s`;
+    }
+
+    const formatTime = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const title = recording => recording.name || new Date(recording.start).toLocaleString();
+
+    function tooltip(recording, stretch) {
+      const div = document.createElement('div');
+      div.textContent = `${title(recording)}: ${STYLES[stretch.quality].label}, ` +
+        `${formatTime(stretch.start)}, ${formatDuration(stretch.end - stretch.start)}`;
+      return div;
+    }
+
+    async function show(recording) {
+      const route = await window.electronAPI.getRecordingRoute(recording.file);
+      const layer = L.featureGroup();
+      for (const stretch of route) {
+        const { label, ...style } = STYLES[stretch.quality];
+        const points = stretch.points.map(p => [p.lat, p.lon]);
+        const options = { ...style, pane: stretch.quality, opacity: 0.8 };
+        L.polyline(points, options).bindTooltip(tooltip(recording, stretch), { sticky: true }).addTo(layer);
+        if (stretch.quality === 'down') {
+          // Short dropouts, or ones without movement, would be too small to see as a line
+          L.circleMarker(points[0], { ...options, radius: 5, weight: 2, fillOpacity: 0.8 })
+            .bindTooltip(tooltip(recording, stretch)).addTo(layer);
+        }
+      }
+      hide(recording.file);
+      layer.addTo(map);
+      shown.set(recording.file, { layer, end: recording.end });
+    }
+
+    function hide(file) {
+      shown.get(file)?.layer.remove();
+      shown.delete(file);
+    }
+
+    function zoomToShown() {
+      const bounds = L.latLngBounds([]);
+      for (const { layer } of shown.values()) bounds.extend(layer.getBounds());
+      if (bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 16 });
+    }
+
+    function renderRecording(recording) {
+      const div = document.createElement('div');
+      div.className = 'recording';
+
+      const label = document.createElement('label');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = shown.has(recording.file);
+      label.append(checkbox, title(recording));
+
+      const details = document.createElement('div');
+      details.className = 'details';
+      details.textContent = (recording.name ? `${new Date(recording.start).toLocaleString()}, ` : '') +
+        `${formatDuration(recording.end - recording.start)}, ` +
+        `${recording.dropouts.length} dropout${recording.dropouts.length === 1 ? '' : 's'}` +
+        (recording.fixCount === 0 ? ', no locations' : '');
+
+      const dropouts = document.createElement('div');
+      dropouts.className = 'details';
+      dropouts.hidden = !checkbox.checked;
+      for (const dropout of recording.dropouts) {
+        const button = document.createElement('button');
+        button.className = 'dropout';
+        button.textContent = `${formatTime(dropout.start)}, ${formatDuration(dropout.end - dropout.start)}`;
+        const ends = [dropout.from, dropout.to].filter(Boolean).map(p => [p.lat, p.lon]);
+        if (ends.length > 0) {
+          button.onclick = () => map.fitBounds(ends, { padding: [80, 80], maxZoom: 15 });
+        } else {
+          button.disabled = true;
+          button.textContent += ' (unknown place)';
+        }
+        dropouts.append(button);
+      }
+
+      checkbox.onchange = async () => {
+        dropouts.hidden = !checkbox.checked;
+        if (checkbox.checked) {
+          await show(recording);
+          // The box may have been cleared while the route was loading
+          if (!checkbox.checked) hide(recording.file);
+        } else {
+          hide(recording.file);
+        }
+        zoomToShown();
+      };
+
+      div.append(label, details, dropouts);
+      return div;
+    }
+
+    async function refresh() {
+      const recordings = await window.electronAPI.listRecordings();
+      const byFile = new Map(recordings.map(recording => [recording.file, recording]));
+
+      if (isFirstLoad && recordings.length > 0) {
+        isFirstLoad = false;
+        await show(recordings[0]);
+        zoomToShown();
+      }
+      for (const [file, { end }] of [...shown]) {
+        const recording = byFile.get(file);
+        if (!recording) hide(file);
+        else if (recording.end !== end) await show(recording); // Still being recorded
+      }
+
+      // Replacing unchanged entries could swallow the click that focused the window
+      if (JSON.stringify(recordings) === renderedList) return;
+      renderedList = JSON.stringify(recordings);
+      const list = document.getElementById('recordings');
+      if (recordings.length > 0) {
+        list.replaceChildren(...recordings.map(renderRecording));
+      } else {
+        list.textContent = 'Nothing recorded yet. Turn on Record in the main window during a trip.';
+      }
+    }
+
+    // Picks up new recordings when returning to this window
+    window.addEventListener('focus', refresh);
+    refresh();
+  </script>
+</body>
+</html>

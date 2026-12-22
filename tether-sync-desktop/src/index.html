@@ -175,7 +175,8 @@
       </thead>
       <tbody></tbody>
     </table>
-    <button id="showRecordingFilesButton" style="margin-top: 10px; padding: 4px 8px;">Show files</button>
+    <button id="showMapButton" style="margin-top: 10px; padding: 4px 8px;">Show on map</button>
+    <button id="showRecordingFilesButton" style="margin-top: 10px; margin-left: 5px; padding: 4px 8px;">Show files</button>
   </div>
 
   <div class="action-buttons">
@@ -612,6 +613,7 @@
         updateRecordingState(await window.electronAPI.getRecordingState());
       }
     };
+    document.getElementById('showMapButton').onclick = () => window.electronAPI.showMap();
     document.getElementById('showRecordingFilesButton').onclick = () => window.electronAPI.showRecordingFiles();
     window.electronAPI.onRecordingState(updateRecordingState);
     window.electronAPI.onRecordingError(message => showToast(`Recording stopped: ${message}`, 10000));

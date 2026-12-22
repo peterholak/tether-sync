@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { classify, parseRecording, positionAt, RecordingEvent, summarize, toSegments } from './recording';
+import { classify, parseRecording, positionAt, RecordingEvent, summarize, toRoute, toSegments } from './recording';
 
 const T = 1_700_000_000_000;
 const sample = (s: number, quality: 'good' | 'slow' | 'down' | 'unknown'): RecordingEvent =>
@@ -49,4 +49,22 @@ test('has no position when no fix is near', () => {
 test('reads a recording that was cut short', () => {
   const events = parseRecording(`${JSON.stringify(sample(0, 'good'))}\n{"type":"sam`);
   assert.equal(events.length, 1);
+});
+
+test('builds a route that joins up between stretches', () => {
+  const route = toRoute([
+    fix(0, 50, 14), sample(0, 'good'), fix(2, 50.2, 14), sample(4, 'down'), sample(7, 'good'),
+    { ...fix(5, 10, 10), acc: 2000 }, fix(8, 50.8, 14), sample(10, 'good')
+  ]);
+  assert.deepEqual(route.map(s => [s.quality, s.points.map(p => Number(p.lat.toFixed(3)))]), [
+    ['good', [50, 50.2, 50.4]],
+    ['down', [50.4, 50.7]],
+    ['good', [50.7, 50.8, 50.8]]
+  ]);
+});
+
+test('leaves a gap in the route when the position was unknown for long', () => {
+  const samples = Array.from({ length: 400 }, (_, i) => sample(i * 3, 'good'));
+  const route = toRoute([fix(0, 50, 14), fix(3, 50.1, 14), ...samples, fix(1100, 51, 14), fix(1103, 51.1, 14)]);
+  assert.deepEqual(route.map(s => s.points[0].lat), [50, 51]);
 });
