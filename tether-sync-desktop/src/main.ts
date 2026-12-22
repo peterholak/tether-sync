@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, dialog, powerSaveBlocker } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, dialog, powerSaveBlocker, session } from 'electron';
 import path from 'path';
 import { DiscoveryServer } from './discovery-server';
 import { StatusServer, StatusUpdate, BatteryUpdate, LocationUpdate, SignalUpdate } from './status-server';
@@ -11,6 +11,7 @@ const DISCOVERY_PORT = 5958;
 const SECRET = 'your-secret-here'; // In production, this should be securely stored
 
 let mainWindow: BrowserWindow | null = null;
+let mapWindow: BrowserWindow | null = null;
 let discoveryServer: DiscoveryServer;
 let statusServer: StatusServer;
 let recorder: Recorder;
@@ -74,10 +75,36 @@ function setUpRecorder(): void {
   ipcMain.handle('recording-stop', () => recorder.stop());
   ipcMain.handle('recording-get-state', () => recorder.getState());
   ipcMain.handle('recording-list', () => recorder.list());
+  ipcMain.handle('recording-get-route', (_, file: string) => recorder.getRoute(file));
+  ipcMain.handle('recording-show-map', () => showMapWindow());
   ipcMain.handle('recording-show-files', () => {
     fs.mkdirSync(recordingsDirectory, { recursive: true });
     return shell.openPath(recordingsDirectory);
   });
+}
+
+function showMapWindow(): void {
+  if (mapWindow) {
+    mapWindow.focus();
+    return;
+  }
+  mapWindow = new BrowserWindow({
+    width: 1100,
+    height: 750,
+    title: 'Tether Sync Map',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      nodeIntegration: false,
+      contextIsolation: true
+    }
+  });
+  // Links on the map, such as the OpenStreetMap copyright, open in the browser
+  mapWindow.webContents.on('will-navigate', (event, url) => {
+    event.preventDefault();
+    if (url.startsWith('https://')) shell.openExternal(url);
+  });
+  mapWindow.on('closed', () => { mapWindow = null; });
+  mapWindow.loadFile(path.join(__dirname, 'map.html'));
 }
 
 function createWindow(): void {
@@ -92,6 +119,7 @@ function createWindow(): void {
   });
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
+  mainWindow.on('closed', () => mapWindow?.close());
 
   // Send current state AFTER the window has loaded
   mainWindow.webContents.on('did-finish-load', () => {
@@ -151,6 +179,14 @@ app.whenReady().then(() => {
   // Instantiate StatusServer
   statusServer = new StatusServer();
   setUpRecorder();
+
+  // OpenStreetMap requires apps to identify themselves
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ['https://tile.openstreetmap.org/*'] },
+    (details, callback) => {
+      callback({ requestHeaders: { ...details.requestHeaders, 'User-Agent': `TetherSync/${app.getVersion()}` } });
+    }
+  );
   
   // Listen for events FROM StatusServer regarding the connection lifecycle
   statusServer.on('clientConnected', (clientWs: WebSocket, clientIp: string) => {

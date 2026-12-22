@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { RecorderState, RecordingListItem } from './recorder';
+import type { RouteStretch } from './recording';
 
 // Replicate or import the detailed StatusUpdate types from status-server.ts
 // For simplicity here, we redefine. In a larger project, share types.
@@ -58,6 +59,8 @@ export interface ElectronAPI {
   onRecordingError: (callback: (message: string) => void) => void;
   listRecordings: () => Promise<RecordingListItem[]>;
   showRecordingFiles: () => Promise<string>;
+  getRecordingRoute: (file: string) => Promise<RouteStretch[]>;
+  showMap: () => Promise<void>;
 }
 
 // Expose protected methods that allow the renderer process to use
@@ -103,5 +106,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('recording-error', (_, message) => callback(message));
   },
   listRecordings: () => ipcRenderer.invoke('recording-list'),
-  showRecordingFiles: () => ipcRenderer.invoke('recording-show-files')
+  showRecordingFiles: () => ipcRenderer.invoke('recording-show-files'),
+  getRecordingRoute: (file: string) => ipcRenderer.invoke('recording-get-route', file),
+  showMap: () => ipcRenderer.invoke('recording-show-map')
 }); 

@@ -2,7 +2,7 @@ import { EventEmitter } from 'events';
 import fs from 'fs';
 import path from 'path';
 import { measureSpeed, pingInternet } from './connection-probe';
-import { classify, parseRecording, Quality, RecordingEvent, RecordingSummary, summarize } from './recording';
+import { classify, parseRecording, Quality, RecordingEvent, RecordingSummary, RouteStretch, summarize, toRoute } from './recording';
 import { StatusUpdate } from './status-server';
 
 const SAMPLE_INTERVAL_MS = 3000;
@@ -127,6 +127,13 @@ export class Recorder extends EventEmitter {
         return summary ? [{ file, ...summary }] : [];
       })
       .sort((a, b) => b.start - a.start);
+  }
+
+  getRoute(file: string): RouteStretch[] {
+    if (path.basename(file) !== file || !file.endsWith('.jsonl')) {
+      throw new Error(`Not a recording: ${file}`);
+    }
+    return toRoute(parseRecording(fs.readFileSync(path.join(this.options.directory, file), 'utf8')));
   }
 
   // `file` ties the loop to one recording, in case that one is stopped during a check

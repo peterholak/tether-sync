@@ -18,6 +18,8 @@ Turn on *Record* in the desktop app to log how well the mobile internet works al
 
 Each recording is a separate `.jsonl` file with one event per line, in the `recordings` folder of the app's data directory (*Show files* opens it).
 
+*Show on map* draws the recordings on a map, coloured by quality. Tick several to compare trips, and click a dropout in the list to zoom to it. The background map is loaded from OpenStreetMap, so it needs internet, but the routes show up without it.
+
 ## Communication Protocol
 
 The communication between the `test-client` (phone) and the `tether-sync-desktop` application (server/laptop) follows this sequence:

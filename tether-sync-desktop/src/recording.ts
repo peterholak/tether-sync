@@ -40,6 +40,14 @@ export interface RecordingSummary {
   fixCount: number;
 }
 
+/** A stretch of the route with the same quality, as a line that can be drawn on a map. */
+export interface RouteStretch {
+  quality: Quality;
+  start: number;
+  end: number;
+  points: Position[];
+}
+
 export const SLOW_PING_MS = 500;
 export const SLOW_KBPS = 1000;
 /** Samples further apart than this mean that the laptop was asleep. */
@@ -47,6 +55,8 @@ const MAX_SAMPLE_GAP_MS = 15_000;
 /** GPS can be missing for a while in a tunnel, so join the fixes on both sides of it. */
 const MAX_INTERPOLATION_GAP_MS = 10 * 60_000;
 const MAX_NEAREST_FIX_MS = 60_000;
+/** Fixes less accurate than this come from cell towers, and would make the route zigzag. */
+const MAX_FIX_ERROR_M = 500;
 
 export function classify(pingMs: number | null, recentKbps: number | null): Quality {
   if (pingMs === null) return 'down';
@@ -71,6 +81,12 @@ export function parseRecording(contents: string): RecordingEvent[] {
 
 type Fix = Extract<RecordingEvent, { type: 'fix' }>;
 
+function usableFixes(events: RecordingEvent[]): Fix[] {
+  return events
+    .filter((e): e is Fix => e.type === 'fix' && (e.acc === null || e.acc <= MAX_FIX_ERROR_M))
+    .sort((a, b) => a.t - b.t);
+}
+
 /** Estimates the position at a time. `fixes` must be sorted by time. */
 export function positionAt(fixes: Fix[], t: number): Position | null {
   const nextIndex = fixes.findIndex(fix => fix.t >= t);
@@ -94,7 +110,7 @@ export function positionAt(fixes: Fix[], t: number): Position | null {
 /** Joins consecutive samples of the same quality into stretches with a position at each end. */
 export function toSegments(events: RecordingEvent[]): Segment[] {
   const samples = events.filter((e): e is Extract<RecordingEvent, { type: 'sample' }> => e.type === 'sample');
-  const fixes = events.filter((e): e is Fix => e.type === 'fix').sort((a, b) => a.t - b.t);
+  const fixes = usableFixes(events);
   const endEvent = events.find(e => e.type === 'end');
 
   const spans: { quality: Quality; start: number; end: number }[] = [];
@@ -118,6 +134,33 @@ export function toSegments(events: RecordingEvent[]): Segment[] {
     from: positionAt(fixes, span.start),
     to: positionAt(fixes, span.end)
   }));
+}
+
+/** Works out the travelled route. Leaves out stretches where the position isn't known. */
+export function toRoute(events: RecordingEvent[]): RouteStretch[] {
+  const fixes = usableFixes(events);
+  const route: RouteStretch[] = [];
+
+  for (const { quality, start, end, from, to } of toSegments(events)) {
+    const timed: { t: number; position: Position }[] = fixes
+      .filter(fix => fix.t > start && fix.t < end)
+      .map(({ t, lat, lon }) => ({ t, position: { lat, lon } }));
+    if (from) timed.unshift({ t: start, position: from });
+    if (to) timed.push({ t: end, position: to });
+
+    // Don't draw a straight line across a long time without a position
+    let stretch: RouteStretch | null = null;
+    let previousTime = 0;
+    for (const { t, position } of timed) {
+      if (!stretch || t - previousTime > MAX_INTERPOLATION_GAP_MS) {
+        stretch = { quality, start, end, points: [] };
+        route.push(stretch);
+      }
+      stretch.points.push(position);
+      previousTime = t;
+    }
+  }
+  return route;
 }
 
 export function summarize(events: RecordingEvent[]): RecordingSummary | null {
