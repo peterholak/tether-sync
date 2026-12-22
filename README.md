@@ -8,6 +8,16 @@
 
 ![screenshot](/tether-sync-desktop/screenshot.png)
 
+## Recording connection quality
+
+Turn on *Record* in the desktop app to log how well the mobile internet works along the way. While it's on:
+
+*   The laptop sends a tiny DNS query to 1.1.1.1 and 8.8.8.8 every 3 seconds, and downloads 100 kB from `speed.cloudflare.com` every 30 seconds (about 15 MB per hour in total).
+*   The phone sends its location every 5 seconds, which uses more battery.
+*   Each moment is marked as `good`, `slow` (response over 500 ms or speed under 1 Mbit/s), `down` (no response), or `unknown` (the phone itself isn't connected).
+
+Each recording is a separate `.jsonl` file with one event per line, in the `recordings` folder of the app's data directory (*Show files* opens it).
+
 ## Communication Protocol
 
 The communication between the `test-client` (phone) and the `tether-sync-desktop` application (server/laptop) follows this sequence:
@@ -28,7 +38,9 @@ The communication between the `test-client` (phone) and the `tether-sync-desktop
         *   **LOC:** `{"evt":"LOC","t":<ts>,"location":{"lat":<float>,"lon":<float>,"acc":<float|null>,"timestamp":<string|null>}}` (Timestamp is optional ISO 8601 string)
         *   **SIGNAL:** `{"evt":"SIGNAL","t":<ts>,"signal":{"dbm":<int>,"status":<string>,"type":<string>}}` (Status e.g., "IN_SERVICE", "OUT_OF_SERVICE"; Type e.g., "LTE", "5G_NR", "UNKNOWN")
     *   The server receives these messages, parses them, and emits corresponding events (e.g., `client-connected`, `status-update`, `client-disconnected`) internally within the `tether-sync-desktop` application for the UI to consume.
-    *   (Future) The server could potentially send commands back to the client over the same WebSocket connection (e.g., `{"cmd":"LOCATE"}`).
+    *   The server can send commands to the client over the same WebSocket connection, as `{"cmd":"<COMMAND>"}`:
+        *   **LOCATE:** Send the current location once.
+        *   **TRACK_START / TRACK_STOP:** Start or stop sending the location every 5 seconds. The client also stops when the connection closes, so the server repeats `TRACK_START` after a reconnect.
 
 4.  **Disconnection/Reconnection:**
     *   If the WebSocket connection drops (detected by either client or server), the connection is closed.

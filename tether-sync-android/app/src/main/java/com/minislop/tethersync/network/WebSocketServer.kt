@@ -55,6 +55,7 @@ class TetherSyncWebSocketServer(port: Int) : WebSocketServer(InetSocketAddress(p
         conn?.let {
             Log.d(TAG, "Connection closed: $reason (code: $code, remote: $remote)")
             connectedClients.remove(it)
+            _commandsFlow.tryEmit("CONNECTION_CLOSED")
         }
     }
 

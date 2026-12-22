@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { RecorderState, RecordingListItem } from './recorder';
 
 // Replicate or import the detailed StatusUpdate types from status-server.ts
 // For simplicity here, we redefine. In a larger project, share types.
@@ -50,6 +51,13 @@ export interface ElectronAPI {
   exportCommunicationData: () => void; // Add function to export communication data
   onExportStatus: (callback: (status: { success: boolean; filePath?: string; reason?: string }) => void) => void; // Add event listener for export status
   getPlatform: () => string; // Add function to get platform info
+  startRecording: (name: string) => Promise<void>;
+  stopRecording: () => Promise<void>;
+  getRecordingState: () => Promise<RecorderState>;
+  onRecordingState: (callback: (state: RecorderState) => void) => void;
+  onRecordingError: (callback: (message: string) => void) => void;
+  listRecordings: () => Promise<RecordingListItem[]>;
+  showRecordingFiles: () => Promise<string>;
 }
 
 // Expose protected methods that allow the renderer process to use
@@ -84,5 +92,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   getPlatform: () => {
     return process.platform; // Returns 'darwin' for macOS, 'win32' for Windows, 'linux' for Linux
-  }
+  },
+  startRecording: (name: string) => ipcRenderer.invoke('recording-start', name),
+  stopRecording: () => ipcRenderer.invoke('recording-stop'),
+  getRecordingState: () => ipcRenderer.invoke('recording-get-state'),
+  onRecordingState: (callback: (state: RecorderState) => void) => {
+    ipcRenderer.on('recording-state', (_, state) => callback(state));
+  },
+  onRecordingError: (callback: (message: string) => void) => {
+    ipcRenderer.on('recording-error', (_, message) => callback(message));
+  },
+  listRecordings: () => ipcRenderer.invoke('recording-list'),
+  showRecordingFiles: () => ipcRenderer.invoke('recording-show-files')
 }); 

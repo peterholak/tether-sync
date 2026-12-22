@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -29,6 +30,10 @@ import kotlin.coroutines.resume
  */
 class LocationMonitor(private val context: Context) {
     private val TAG = "LocationMonitor"
+    
+    companion object {
+        private const val TRACKING_INTERVAL_MS = 5000L
+    }
     
     // Location updates flow
     private val _locationUpdates = MutableSharedFlow<LocationUpdate>(
@@ -42,9 +47,10 @@ class LocationMonitor(private val context: Context) {
     }
     
     // Whether active tracking is running (normally it's not - we use one-shot requests)
-    private var isActiveTracking = false
+    var isActiveTracking = false
+        private set
     
-    // Location callback for continuous updates (rarely used)
+    // Location callback for continuous updates (used while the laptop is recording)
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(locationResult: LocationResult) {
             locationResult.lastLocation?.let { location ->
@@ -69,27 +75,30 @@ class LocationMonitor(private val context: Context) {
                 .build()
             
             // Get a single location update
-            val location = suspendCancellableCoroutine<Location?> { continuation ->
-                fusedLocationClient.requestLocationUpdates(
-                    locationRequest,
-                    object : LocationCallback() {
+            // Give up after the timeout, because there may be no fix at all (e.g. in a tunnel)
+            val location = withTimeoutOrNull(timeout) {
+                suspendCancellableCoroutine<Location?> { continuation ->
+                    val oneShotCallback = object : LocationCallback() {
                         override fun onLocationResult(result: LocationResult) {
                             // We have a result, remove the callback
                             fusedLocationClient.removeLocationUpdates(this)
                             
-                            if (result.locations.isNotEmpty()) {
-                                continuation.resume(result.locations.first())
-                            } else {
-                                continuation.resume(null)
+                            if (continuation.isActive) {
+                                continuation.resume(result.locations.firstOrNull())
                             }
                         }
-                    },
-                    Looper.getMainLooper()
-                )
-                
-                // If the coroutine is cancelled, remove the location updates
-                continuation.invokeOnCancellation {
-                    fusedLocationClient.removeLocationUpdates(locationCallback)
+                    }
+                    
+                    // If the coroutine is cancelled, remove the location updates
+                    continuation.invokeOnCancellation {
+                        fusedLocationClient.removeLocationUpdates(oneShotCallback)
+                    }
+                    
+                    fusedLocationClient.requestLocationUpdates(
+                        locationRequest,
+                        oneShotCallback,
+                        Looper.getMainLooper()
+                    )
                 }
             }
             
@@ -167,17 +176,16 @@ class LocationMonitor(private val context: Context) {
     }
     
     /**
-     * Start continuous location tracking (rarely needed - typically just for debugging
-     * or specific scenarios)
+     * Start continuous location tracking. Uses more battery, so it only runs while the laptop
+     * is recording connection quality.
      */
     @SuppressLint("MissingPermission")
     fun startContinuousTracking() {
         if (isActiveTracking) return
         
         try {
-            // Use a low-power request for background tracking
-            val locationRequest = LocationRequest.Builder(60000) // 1 minute interval
-                .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
+            val locationRequest = LocationRequest.Builder(TRACKING_INTERVAL_MS)
+                .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
                 .build()
             
             fusedLocationClient.requestLocationUpdates(

@@ -94,6 +94,25 @@
     .toast.show {
       opacity: 1;
     }
+    .recording-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .recording-controls input[type="text"] {
+      flex: 1;
+      padding: 6px 8px;
+    }
+    .recordings-list {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    .recordings-list th, .recordings-list td {
+      text-align: left;
+      padding: 6px 12px 6px 0;
+      border-top: 1px solid #ddd;
+    }
   </style>
 </head>
 <body>
@@ -143,6 +162,22 @@
     </div>
   </div>
   
+  <div class="info-card">
+    <h3>Connection Recording</h3>
+    <div class="recording-controls">
+      <label><input type="checkbox" id="recordingToggle"> Record</label>
+      <input type="text" id="recordingName" placeholder="Name (optional), e.g. the route" aria-label="Recording name">
+    </div>
+    <p id="recordingStatus"></p>
+    <table id="recordingsList" class="recordings-list" style="display: none;">
+      <thead>
+        <tr><th>Recording</th><th>Length</th><th>Dropouts</th><th>Time down</th><th>Time slow</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <button id="showRecordingFilesButton" style="margin-top: 10px; padding: 4px 8px;">Show files</button>
+  </div>
+
   <div class="action-buttons">
     <button id="exportDataButton" class="export-button">Export Communication Data</button>
   </div>
@@ -497,6 +532,90 @@
         }, duration);
       }
     }
+
+    // Connection recording
+    const recordingToggle = document.getElementById('recordingToggle');
+    const recordingName = document.getElementById('recordingName');
+    const recordingStatus = document.getElementById('recordingStatus');
+    const QUALITY_LABELS = {
+      good: '🟢 Good',
+      slow: '🟠 Slow',
+      down: '🔴 No internet',
+      unknown: '⚪ Phone not connected'
+    };
+    let wasRecording = null;
+
+    function formatDuration(ms) {
+      const seconds = Math.round(ms / 1000);
+      const minutes = Math.floor(seconds / 60);
+      const hours = Math.floor(minutes / 60);
+      if (hours > 0) return `${hours} h ${minutes % 60} min`;
+      if (minutes > 0) return `${minutes} min ${seconds % 60} s`;
+      return `${seconds} s`;
+    }
+
+    function updateRecordingState(state) {
+      recordingToggle.checked = state.recording;
+      recordingName.disabled = state.recording;
+
+      if (!state.recording) {
+        recordingStatus.textContent = 'Off. Uses about 15 MB of mobile data per hour when on.';
+      } else {
+        const parts = [
+          `Recording since ${new Date(state.startedAt).toLocaleTimeString()}`,
+          state.quality ? QUALITY_LABELS[state.quality] : 'Checking...'
+        ];
+        if (state.pingMs !== null) parts.push(`${state.pingMs} ms`);
+        if (state.kbps !== null) parts.push(`${(state.kbps / 1000).toFixed(1)} Mbit/s`);
+        recordingStatus.textContent = parts.join(' | ');
+      }
+
+      if (state.recording !== wasRecording) {
+        if (wasRecording && !state.recording) recordingName.value = '';
+        wasRecording = state.recording;
+        refreshRecordings();
+      }
+    }
+
+    async function refreshRecordings() {
+      const recordings = await window.electronAPI.listRecordings();
+      // The current recording is shown in the status line instead
+      const finished = wasRecording ? recordings.slice(1) : recordings;
+      const table = document.getElementById('recordingsList');
+      table.style.display = finished.length > 0 ? '' : 'none';
+      table.querySelector('tbody').replaceChildren(...finished.map(recording => {
+        const row = document.createElement('tr');
+        const date = new Date(recording.start).toLocaleString();
+        const cells = [
+          recording.name ? `${recording.name} (${date})` : date,
+          formatDuration(recording.end - recording.start),
+          recording.dropouts.length,
+          formatDuration(recording.totals.down),
+          formatDuration(recording.totals.slow)
+        ];
+        for (const cell of cells) {
+          row.insertCell().textContent = cell;
+        }
+        return row;
+      }));
+    }
+
+    recordingToggle.onchange = async () => {
+      try {
+        if (recordingToggle.checked) {
+          await window.electronAPI.startRecording(recordingName.value);
+        } else {
+          await window.electronAPI.stopRecording();
+        }
+      } catch (error) {
+        showToast(`Recording failed: ${error.message}`);
+        updateRecordingState(await window.electronAPI.getRecordingState());
+      }
+    };
+    document.getElementById('showRecordingFilesButton').onclick = () => window.electronAPI.showRecordingFiles();
+    window.electronAPI.onRecordingState(updateRecordingState);
+    window.electronAPI.onRecordingError(message => showToast(`Recording stopped: ${message}`, 10000));
+    window.electronAPI.getRecordingState().then(updateRecordingState);
 
     // Clear interval when the window is unloaded to prevent memory leaks
     window.addEventListener('beforeunload', () => {
