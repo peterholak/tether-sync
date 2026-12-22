@@ -4,13 +4,19 @@
 
 *In true vibe coding fashion, I didn't actually read the code (much), there may be bugs and other nonsense, no guarantees (that includes the rest of this README).*
 
-*To run it, you'll have to build it yourself, the laptop part is `tether-sync-desktop` (use `npm run build` and `npm start`), phone part is `tether-sync-android` (regular Android project, open in Android Studio or use gradle).*
+## Setup
+
+You need [Node.js](https://nodejs.org) for the desktop app, and Android Studio (or Gradle) for the phone app.
+
+1.  **Desktop:** In `tether-sync-desktop`, run `npm install` and `npm run package`. On a Mac with Apple silicon, this creates `release/mac-arm64/Tether Sync.app`. Move it to Applications and open it like any other app. When macOS asks for access to the local network, allow it, or the app can't reach the phone. For development, use `npm start` instead.
+2.  **Phone:** Open `tether-sync-android` in Android Studio and run it, or build an APK with `./gradlew assembleDebug`.
+3.  Turn on the phone's hotspot, connect the laptop to it, and tap *Start* in the phone app.
 
 ![screenshot](/tether-sync-desktop/screenshot.png)
 
 ## Recording connection quality
 
-Turn on *Record* in the desktop app to log how well the mobile internet works along the way. While it's on:
+Click *Start recording* in the desktop app to log how well the mobile internet works along the way. While it's on:
 
 *   The laptop sends a tiny DNS query to 1.1.1.1 and 8.8.8.8 every 3 seconds, and downloads 100 kB from `speed.cloudflare.com` every 30 seconds (about 15 MB per hour in total).
 *   The phone sends its location every 5 seconds, which uses more battery.

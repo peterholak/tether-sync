@@ -10,11 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.net.Uri
 import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
-import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.google.gson.Gson
@@ -22,6 +19,7 @@ import com.minislop.tethersync.MainActivity
 import com.minislop.tethersync.R
 import com.minislop.tethersync.model.BaseUpdate
 import com.minislop.tethersync.model.BatteryUpdate
+import com.minislop.tethersync.model.ClientState
 import com.minislop.tethersync.model.LocationUpdate
 import com.minislop.tethersync.model.SignalUpdate
 import com.minislop.tethersync.monitors.BatteryMonitor
@@ -31,6 +29,7 @@ import com.minislop.tethersync.network.TetherSyncWebSocketServer
 import com.minislop.tethersync.network.UdpDiscoveryBroadcaster
 import com.minislop.tethersync.util.PreferencesManager
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -190,6 +189,7 @@ class TetherSyncService : Service() {
         }
         
         Log.d(TAG, "Starting service")
+        ClientState.updateServiceRunning(true)
         
         // Create notification channel
         createNotificationChannel()
@@ -223,9 +223,6 @@ class TetherSyncService : Service() {
                 // Process commands from clients
                 processCommands()
                 
-                // Request battery optimization exemption
-                requestBatteryOptimizationExemption()
-                
                 // Update notification with status
                 updateServiceNotification("Running - waiting for connections")
             } catch (e: Exception) {
@@ -244,6 +241,7 @@ class TetherSyncService : Service() {
         }
         
         Log.d(TAG, "Stopping service")
+        ClientState.updateServiceRunning(false)
         
         try {
             // Stop all monitoring
@@ -336,21 +334,17 @@ class TetherSyncService : Service() {
      * Start all monitoring components
      */
     private fun startMonitoring() {
-        // Start signal monitoring
-        signalMonitor.startMonitoring()
-        
-        // Start battery monitoring
-        batteryMonitor.startMonitoring()
+        // Start collecting before monitoring, so that the initial values aren't missed
         
         // Collect signal updates
-        serviceScope.launch {
+        serviceScope.launch(start = CoroutineStart.UNDISPATCHED) {
             signalMonitor.signalUpdates.collect { update ->
                 handleSignalUpdate(update)
             }
         }
         
         // Collect battery updates
-        serviceScope.launch {
+        serviceScope.launch(start = CoroutineStart.UNDISPATCHED) {
             batteryMonitor.batteryUpdates.collect { update ->
                 sendUpdateToClients(update)
             }
@@ -358,11 +352,14 @@ class TetherSyncService : Service() {
         
         // Collect location updates - these are typically one-shots 
         // triggered by signal changes or commands
-        serviceScope.launch {
+        serviceScope.launch(start = CoroutineStart.UNDISPATCHED) {
             locationMonitor.locationUpdates.collect { update ->
                 sendUpdateToClients(update)
             }
         }
+        
+        signalMonitor.startMonitoring()
+        batteryMonitor.startMonitoring()
     }
     
     /**
@@ -371,6 +368,7 @@ class TetherSyncService : Service() {
     private fun processCommands() {
         serviceScope.launch {
             webSocketServer.commandsFlow.collect { commandMsg ->
+                ClientState.updateConnectedClients(webSocketServer.getConnectedClientCount())
                 try {
                     // Process command - supports LOCATE, TRACK_START, TRACK_STOP and connection events
                     if (commandMsg.contains("\"cmd\":\"LOCATE\"")) {
@@ -382,12 +380,15 @@ class TetherSyncService : Service() {
                         }
                     } else if (commandMsg.contains("\"cmd\":\"TRACK_START\"")) {
                         locationMonitor.startContinuousTracking()
+                        ClientState.updateRecording(true)
                     } else if (commandMsg.contains("\"cmd\":\"TRACK_STOP\"")) {
                         locationMonitor.stopContinuousTracking()
+                        ClientState.updateRecording(false)
                     } else if (commandMsg == "CONNECTION_CLOSED") {
                         // The laptop asks again when it reconnects, if it's still recording
                         if (!webSocketServer.hasConnectedClients()) {
                             locationMonitor.stopContinuousTracking()
+                            ClientState.updateRecording(false)
                         }
                     } else if (commandMsg == "CONNECTION_ESTABLISHED") {
                         Log.d(TAG, "New client connected, sending initial state")
@@ -407,13 +408,6 @@ class TetherSyncService : Service() {
     private suspend fun handleSignalUpdate(update: SignalUpdate) {
         // Send the update to clients
         sendUpdateToClients(update)
-        
-        // Update client state
-        com.minislop.tethersync.model.ClientState.updateSignal(
-            dbm = update.signal.dbm,
-            status = update.signal.status,
-            type = update.signal.type
-        )
         
         // Check if either service state or network type changed
         val statusChanged = update.signal.status != lastServiceState
@@ -436,20 +430,20 @@ class TetherSyncService : Service() {
             // Not needed during continuous tracking, which already sends regular locations.
             if (!locationMonitor.isActiveTracking) {
                 Log.d(TAG, "Getting location due to signal change")
-                // First check if there's a very recent location available
-                val recentLocation = locationMonitor.getRecentLocationIfAvailable(maxAgeMs = 30 * 1000) // 30 seconds max age
+                // This can take a while, and must not hold up later signal updates
+                serviceScope.launch {
+                    // First check if there's a very recent location available
+                    val recentLocation = locationMonitor.getRecentLocationIfAvailable(maxAgeMs = 30 * 1000) // 30 seconds max age
                 
-                if (recentLocation != null) {
-                    // Use the very recent location
-                    Log.d(TAG, "Using very recent location for signal change update")
-                } else {
-                    // No very recent location available, request a high-accuracy location
-                    Log.d(TAG, "No very recent location available, requesting high-accuracy location")
-                    val locationUpdate = locationMonitor.getHighAccuracyLocation()
+                    if (recentLocation != null) {
+                        // Use the very recent location
+                        Log.d(TAG, "Using very recent location for signal change update")
+                    } else {
+                        // No very recent location available, request a high-accuracy location
+                        Log.d(TAG, "No very recent location available, requesting high-accuracy location")
+                        locationMonitor.getHighAccuracyLocation()
+                    }
                 }
-                
-                // Update the timestamp since we just got a location update
-                lastUpdateTime = System.currentTimeMillis()
             }
         }
         
@@ -461,40 +455,27 @@ class TetherSyncService : Service() {
      * Send an update to connected clients
      */
     private fun sendUpdateToClients(update: BaseUpdate) {
+        updateClientState(update)
+        
         if (webSocketServer.hasConnectedClients()) {
             webSocketServer.sendUpdate(update)
-            
-            // Update client state based on update type
-            when (update) {
-                is BatteryUpdate -> {
-                    com.minislop.tethersync.model.ClientState.updateBattery(
-                        level = update.battery.level,
-                        charging = update.battery.charging
-                    )
-                    // Update the timestamp since we just sent an update
-                    lastUpdateTime = System.currentTimeMillis()
-                }
-                is LocationUpdate -> {
-                    com.minislop.tethersync.model.ClientState.updateLocation(
-                        lat = update.location.lat,
-                        lon = update.location.lon,
-                        acc = update.location.acc
-                    )
-                    // Update the timestamp since we just sent an update
-                    lastUpdateTime = System.currentTimeMillis()
-                }
-                is SignalUpdate -> {
-                    // SignalUpdate is already handled in handleSignalUpdate,
-                    // but we need this for exhaustiveness
-                    // Update the timestamp since we just sent an update
-                    lastUpdateTime = System.currentTimeMillis()
+            lastUpdateTime = System.currentTimeMillis()
+        }
+    }
+    
+    /**
+     * Show an update in the app
+     */
+    private fun updateClientState(update: BaseUpdate) {
+        when (update) {
+            is BatteryUpdate -> ClientState.updateBattery(update.battery.level, update.battery.charging)
+            is SignalUpdate -> ClientState.updateSignal(update.signal.dbm, update.signal.status, update.signal.type)
+            is LocationUpdate -> {
+                // There is no timestamp when the location isn't available
+                if (update.location.timestamp != null) {
+                    ClientState.updateLocation(update.location.lat, update.location.lon, update.location.acc)
                 }
             }
-            
-            // Update connected clients count
-            com.minislop.tethersync.model.ClientState.updateConnectedClients(
-                webSocketServer.getConnectedClientCount()
-            )
         }
     }
     
@@ -618,41 +599,5 @@ class TetherSyncService : Service() {
     private fun updateServiceNotification(statusText: String) {
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(NOTIFICATION_ID, createNotification(statusText))
-    }
-    
-    /**
-     * Request battery optimization exemption
-     */
-    private fun requestBatteryOptimizationExemption() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-            val packageName = packageName
-            
-            if (!powerManager.isIgnoringBatteryOptimizations(packageName)) {
-                Log.d(TAG, "App is not exempt from battery optimizations, showing notification")
-                
-                // Instead of opening the settings directly, we'll notify the user
-                val notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-                    .setContentTitle("Battery Optimization")
-                    .setContentText("Disable battery optimization for reliable updates")
-                    .setSmallIcon(R.drawable.ic_launcher_foreground)
-                    .setPriority(NotificationCompat.PRIORITY_HIGH)
-                    .setAutoCancel(true)
-                    .setContentIntent(
-                        PendingIntent.getActivity(
-                            this,
-                            2,
-                            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                data = Uri.parse("package:$packageName")
-                            },
-                            PendingIntent.FLAG_IMMUTABLE
-                        )
-                    )
-                    .build()
-                
-                val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                notificationManager.notify(NOTIFICATION_ID + 1, notification)
-            }
-        }
     }
 }

@@ -1,630 +1,392 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Tether Sync Desktop</title>
+  <title>Tether Sync</title>
   <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline';">
+  <link rel="stylesheet" href="style.css">
   <style>
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
-      margin: 20px;
-      color: #333;
+      padding: 20px;
     }
-    .status {
-      padding: 10px;
-      margin: 10px 0;
-      border-radius: 4px;
+    header, .card-header, .actions, .record {
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
-    .disconnected {
-      background-color: #ffebee;
-      color: #c62828;
+    header, .card-header {
+      justify-content: space-between;
     }
-    .connected {
-      background-color: #e8f5e9;
-      color: #2e7d32;
+    header {
+      margin-bottom: 16px;
     }
-    .info-card {
-      background-color: #f5f5f5;
-      border-radius: 4px;
-      padding: 15px;
-      margin: 10px 0;
-    }
-    .signal-indicator {
+    .connection::before {
+      content: '';
       display: inline-block;
-      width: 20px;
-      height: 20px;
+      width: 8px;
+      height: 8px;
+      margin-right: 6px;
       border-radius: 50%;
-      margin-right: 5px;
+      background: currentColor;
     }
-    .signal-good {
-      background-color: #4caf50;
+    .card {
+      padding: 16px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
     }
-    .signal-poor {
-      background-color: #ff9800;
+    .tiles {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
     }
-    .signal-none {
-      background-color: #f44336;
+    .value {
+      margin: 6px 0 0;
+      font-size: 22px;
+      font-weight: 600;
     }
-    .battery-indicator {
-      display: inline-block;
-      width: 20px;
-      height: 20px;
-      margin-right: 5px;
+    p {
+      margin: 4px 0 0;
     }
-    .charging {
-      color: #2196f3;
+    ol {
+      margin: 8px 0 0;
+      padding-left: 20px;
     }
-    .action-buttons {
-      margin-top: 20px;
-      padding: 10px;
-      background-color: #f5f5f5;
-      border-radius: 4px;
+    .actions {
+      flex-wrap: wrap;
+      margin-top: 12px;
     }
-    .export-button {
-      padding: 8px 16px;
-      background-color: #4285f4;
-      color: white;
-      border: none;
-      border-radius: 4px;
-      cursor: pointer;
-      font-size: 14px;
+    .record {
+      margin-top: 12px;
     }
-    .export-button:hover {
-      background-color: #3367d6;
+    .record input {
+      flex: 1;
+      min-width: 0;
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--background);
+      color: var(--text);
+      font: inherit;
     }
-    .export-button:disabled {
-      background-color: #cccccc;
-      cursor: not-allowed;
+    table {
+      width: 100%;
+      margin-top: 14px;
+      border-collapse: collapse;
+    }
+    th {
+      color: var(--muted);
+      font-weight: 500;
+    }
+    th, td {
+      padding: 7px 12px 7px 0;
+      border-top: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    td small {
+      display: block;
+      color: var(--muted);
+    }
+    footer {
+      text-align: right;
     }
     .toast {
       position: fixed;
       bottom: 20px;
       left: 50%;
-      transform: translateX(-50%);
-      background-color: #333;
-      color: white;
-      padding: 10px 20px;
-      border-radius: 4px;
-      box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+      max-width: 90%;
+      padding: 10px 18px;
+      border-radius: 8px;
+      background: var(--text);
+      color: var(--background);
       opacity: 0;
+      transform: translateX(-50%);
       transition: opacity 0.3s;
-      z-index: 1000;
       pointer-events: none;
     }
     .toast.show {
       opacity: 1;
     }
-    .recording-controls {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .recording-controls input[type="text"] {
-      flex: 1;
-      padding: 6px 8px;
-    }
-    .recordings-list {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 14px;
-    }
-    .recordings-list th, .recordings-list td {
-      text-align: left;
-      padding: 6px 12px 6px 0;
-      border-top: 1px solid #ddd;
-    }
   </style>
 </head>
 <body>
-  <h1>Tether Sync</h1>
-  <div id="status" class="status disconnected">
-    Waiting for phone connection...
-  </div>
-  <div id="clientInfo" style="display: none;">
-    <p>Connected to: <span id="clientIp"></span></p>
+  <header>
+    <h1>Tether Sync</h1>
+    <span id="connection" class="connection unknown" role="status">Waiting for phone</span>
+  </header>
+
+  <section id="setup" class="card">
+    <h2>Connect your phone</h2>
+    <ol>
+      <li>Turn on the hotspot on your phone.</li>
+      <li>Connect this computer to the hotspot's Wi-Fi.</li>
+      <li>Open Tether Sync on the phone and tap Start.</li>
+    </ol>
+    <p class="muted">The phone usually shows up here within 10 seconds. If it doesn't, check that this app is allowed to use the local network in your system settings.</p>
+  </section>
+
+  <div id="phone" hidden>
+    <div class="tiles">
+      <section class="card">
+        <h2>Signal</h2>
+        <p id="signalValue" class="value">–</p>
+        <p id="signalDetails" class="muted">Waiting for data</p>
+      </section>
+      <section class="card">
+        <h2>Phone battery</h2>
+        <p id="batteryValue" class="value">–</p>
+        <p id="batteryDetails" class="muted">Waiting for data</p>
+      </section>
+    </div>
+    <section class="card">
+      <div class="card-header">
+        <h2>Location</h2>
+        <span id="locationAge" class="muted"></span>
+      </div>
+      <p id="locationValue">Not known yet</p>
+      <div class="actions">
+        <button id="locateButton">Update location</button>
+        <button id="nativeMapsButton" hidden></button>
+        <button id="googleMapsButton" hidden>Open in Google Maps</button>
+      </div>
+    </section>
   </div>
 
-  <div id="statusInfo" style="display: none;">
-    <div class="info-card">
-      <h3>Signal Status</h3>
-      <div id="signalStatus">
-        <span class="signal-indicator signal-none"></span>
-        <span>Strength: <span id="signalDb">N/A</span> dBm</span> | 
-        <span>Status: <span id="networkStatus">Unknown</span></span> | 
-        <span>Type: <span id="networkType">Unknown</span></span>
-      </div>
+  <section class="card">
+    <div class="card-header">
+      <h2>Connection recording</h2>
+      <span id="recordingQuality" role="status"></span>
     </div>
-
-    <div class="info-card">
-      <h3>Battery Status</h3>
-      <div id="batteryStatus">
-        <span class="battery-indicator">🔋</span>
-        <span>Level: <span id="batteryLevel">Unknown</span>%</span>
-        <span id="batteryCharging" style="display: none;">(Charging)</span>
-      </div>
-    </div>
-
-    <div class="info-card">
-      <h3>Location</h3>
-      <div id="locationStatus">
-        <span>Coordinates: <span id="locationCoords">Unknown</span></span>
-        <span id="locationAccuracy" style="display: none;"> (±<span id="accuracyValue">?</span>m)</span>
-        <br>
-        <button id="openMapsButton" style="display: none; margin-top: 5px; padding: 4px 8px;">View on Google Maps</button>
-        <button id="openNativeMapsButton" style="display: none; margin-top: 5px; margin-left: 5px; padding: 4px 8px;">Open in Maps</button>
-        <button id="askLocationButton" style="margin-top: 5px; margin-left: 5px; padding: 4px 8px;">Ask for location</button>
-        <br>
-        <span id="locationTimestamp" style="font-size: 0.8em; color: #666; display: none;">
-          Timestamp: <span id="timestampValue"></span>
-          <span id="relativeTime" style="margin-left: 5px;"></span>
-        </span>
-      </div>
-    </div>
-  </div>
-  
-  <div class="info-card">
-    <h3>Connection Recording</h3>
-    <div class="recording-controls">
-      <label><input type="checkbox" id="recordingToggle"> Record</label>
+    <div class="record">
       <input type="text" id="recordingName" placeholder="Name (optional), e.g. the route" aria-label="Recording name">
+      <button id="recordButton" class="primary">Start recording</button>
     </div>
-    <p id="recordingStatus"></p>
-    <table id="recordingsList" class="recordings-list" style="display: none;">
+    <p id="recordingStatus" class="muted"></p>
+    <table id="recordings" hidden>
       <thead>
-        <tr><th>Recording</th><th>Length</th><th>Dropouts</th><th>Time down</th><th>Time slow</th></tr>
+        <tr><th>Recording</th><th>Length</th><th>Dropouts</th><th>Offline</th><th>Slow</th></tr>
       </thead>
       <tbody></tbody>
     </table>
-    <button id="showMapButton" style="margin-top: 10px; padding: 4px 8px;">Show on map</button>
-    <button id="showRecordingFilesButton" style="margin-top: 10px; margin-left: 5px; padding: 4px 8px;">Show files</button>
-  </div>
+    <div class="actions">
+      <button id="showMapButton">Show on map</button>
+      <button id="showFilesButton">Show files</button>
+    </div>
+  </section>
 
-  <div class="action-buttons">
-    <button id="exportDataButton" class="export-button">Export Communication Data</button>
-  </div>
-  
-  <div id="toast" class="toast"></div>
+  <footer>
+    <button id="exportButton" title="Saves all messages exchanged with the phone since the app was opened">Export raw data</button>
+  </footer>
 
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="ui.js"></script>
   <script>
-    function updateSignalStatus(signal) {
-        const signalStatusDiv = document.getElementById('signalStatus');
-        const indicator = signalStatusDiv.querySelector('.signal-indicator');
-        const signalDbSpan = document.getElementById('signalDb');
-        const networkStatusSpan = document.getElementById('networkStatus');
-        const networkTypeSpan = document.getElementById('networkType');
+    const api = window.electronAPI;
+    const $ = id => document.getElementById(id);
 
-        if (!signalStatusDiv || !indicator || !signalDbSpan || !networkStatusSpan || !networkTypeSpan) {
-            console.error('[Renderer] UI elements for signal status not found!');
-            return;
-        }
-
-        signalDbSpan.textContent = signal.dbm ?? 'N/A';
-        networkStatusSpan.textContent = signal.status ?? 'Unknown';
-        networkTypeSpan.textContent = signal.type ?? 'Unknown';
-
-        // Update indicator based on dBm (example thresholds, adjust as needed)
-        // Based on typical LTE RSRP ranges
-        if (signal.status !== 'IN_SERVICE' && signal.status !== 'ROAMING') { // Or check specific non-service statuses
-            indicator.className = 'signal-indicator signal-none';
-        } else if (signal.dbm >= -90) {
-            indicator.className = 'signal-indicator signal-good';
-        } else if (signal.dbm >= -105) {
-            indicator.className = 'signal-indicator signal-poor'; // Consider an intermediate state
-        } else { // Below -105 dBm
-            indicator.className = 'signal-indicator signal-none'; // Or a 'very poor' state
-        }
-    }
-
-    function updateBatteryStatus(battery) {
-        const batteryStatusDiv = document.getElementById('batteryStatus');
-        const indicator = batteryStatusDiv.querySelector('.battery-indicator');
-        const levelSpan = document.getElementById('batteryLevel');
-        const chargingSpan = document.getElementById('batteryCharging');
-
-        if (!batteryStatusDiv || !indicator || !levelSpan || !chargingSpan) {
-             console.error('[Renderer] UI elements for battery status not found!');
-             return;
-        }
-
-        indicator.textContent = battery.level > 20 ? '🔋' : '🪫';
-        levelSpan.textContent = battery.level ?? 'Unknown';
-        
-        if (battery.charging) {
-            indicator.classList.add('charging');
-            chargingSpan.style.display = 'inline';
-        } else {
-            indicator.classList.remove('charging');
-            chargingSpan.style.display = 'none';
-        }
-    }
-
-    function updateLocation(location) {
-        const locationStatusDiv = document.getElementById('locationStatus');
-        const coordsSpan = document.getElementById('locationCoords');
-        const accuracySpan = document.getElementById('locationAccuracy');
-        const accuracyValueSpan = document.getElementById('accuracyValue');
-        const timestampSpan = document.getElementById('locationTimestamp');
-        const timestampValueSpan = document.getElementById('timestampValue');
-        const relativeTimeSpan = document.getElementById('relativeTime');
-        const mapsButton = document.getElementById('openMapsButton');
-        const nativeMapsButton = document.getElementById('openNativeMapsButton');
-
-        if (!locationStatusDiv || !coordsSpan || !accuracySpan || !accuracyValueSpan || 
-            !timestampSpan || !timestampValueSpan || !relativeTimeSpan ||
-            !mapsButton || !nativeMapsButton) {
-            console.error('[Renderer] UI elements for location status not found!');
-            return;
-        }
-
-        // Function to update relative time
-        const updateRelativeTime = (timestampStr) => {
-            try {
-                const locationDate = new Date(timestampStr);
-                
-                const updateRelative = () => {
-                    const now = new Date();
-                    const diffMs = now - locationDate;
-                    const diffSec = Math.floor(diffMs / 1000);
-                    
-                    if (diffSec < 60) {
-                        relativeTimeSpan.textContent = `(less than a minute ago)`;
-                    } else {
-                        const diffMin = Math.floor(diffSec / 60);
-                        relativeTimeSpan.textContent = `(${diffMin} minute${diffMin !== 1 ? 's' : ''} ago)`;
-                    }
-                };
-                
-                // Update immediately
-                updateRelative();
-                
-                // Clear any existing interval
-                if (window.relativeTimeInterval) {
-                    clearInterval(window.relativeTimeInterval);
-                }
-                
-                // Update every minute instead of every second for better performance
-                window.relativeTimeInterval = setInterval(updateRelative, 60000);
-            } catch (e) {
-                console.error('[Renderer] Error calculating relative time:', e);
-                relativeTimeSpan.textContent = '';
-            }
-        };
-
-        if (location && location.lat !== undefined && location.lon !== undefined) {
-            coordsSpan.textContent = `${location.lat.toFixed(4)}, ${location.lon.toFixed(4)}`;
-            
-            // Set up Google Maps button
-            mapsButton.style.display = 'inline-block';
-            mapsButton.onclick = () => {
-                const mapsUrl = `https://www.google.com/maps?q=${location.lat},${location.lon}`;
-                console.log('[Renderer] Opening map at:', mapsUrl);
-                if (window.electronAPI && typeof window.electronAPI.openExternalLink === 'function') {
-                    window.electronAPI.openExternalLink(mapsUrl);
-                } else {
-                    console.error('[Renderer] openExternalLink not available');
-                }
-            };
-            
-            // Set up Native Maps button - detect platform first
-            nativeMapsButton.style.display = 'inline-block';
-            nativeMapsButton.onclick = () => {
-                let nativeMapsUrl = '';
-                const platform = window.electronAPI?.getPlatform?.() || navigator.platform;
-                
-                // Format URL based on platform
-                if (platform === 'darwin') {
-                    // macOS maps:// protocol
-                    nativeMapsUrl = `maps://?ll=${location.lat},${location.lon}&q=${location.lat},${location.lon}`;
-                    console.log('[Renderer] Opening in Apple Maps:', nativeMapsUrl);
-                } else if (platform === 'win32') {
-                    // Windows bingmaps: protocol
-                    nativeMapsUrl = `bingmaps:?cp=${location.lat}~${location.lon}&lvl=16`;
-                    console.log('[Renderer] Opening in Bing Maps:', nativeMapsUrl);
-                } else {
-                    // Fall back to Google Maps for other platforms
-                    nativeMapsUrl = `https://www.google.com/maps?q=${location.lat},${location.lon}`;
-                    console.log('[Renderer] Platform not recognized, falling back to Google Maps:', nativeMapsUrl);
-                }
-                
-                if (window.electronAPI && typeof window.electronAPI.openExternalLink === 'function') {
-                    window.electronAPI.openExternalLink(nativeMapsUrl);
-                } else {
-                    console.error('[Renderer] openExternalLink not available');
-                }
-            };
-            
-            // Set button text based on platform once at the beginning
-            const platform = window.electronAPI?.getPlatform?.() || navigator.platform;
-            if (platform === 'darwin') {
-                nativeMapsButton.textContent = 'Open in Apple Maps';
-            } else if (platform === 'win32') {
-                nativeMapsButton.textContent = 'Open in Bing Maps';
-            } else {
-                nativeMapsButton.textContent = 'Open in Maps';
-                nativeMapsButton.style.display = 'none'; // Hide on unsupported platforms
-            }
-            
-            if (location.acc !== null && location.acc !== undefined) {
-                accuracyValueSpan.textContent = Number(location.acc).toFixed(2);
-                accuracySpan.style.display = 'inline';
-            } else {
-                accuracySpan.style.display = 'none';
-            }
-            
-            if (location.timestamp) {
-                try {
-                    // Attempt to format the timestamp nicely
-                    timestampValueSpan.textContent = new Date(location.timestamp).toLocaleString();
-                    timestampSpan.style.display = 'block';
-                    
-                    // Update the relative time
-                    updateRelativeTime(location.timestamp);
-                } catch (e) {
-                    // Fallback if timestamp is invalid
-                    timestampValueSpan.textContent = location.timestamp; // Show raw string
-                    timestampSpan.style.display = 'block';
-                    relativeTimeSpan.textContent = ''; // Clear relative time on error
-                }
-            } else {
-                timestampSpan.style.display = 'none';
-            }
-        } else {
-            coordsSpan.textContent = 'Unknown';
-            accuracySpan.style.display = 'none';
-            timestampSpan.style.display = 'none';
-            mapsButton.style.display = 'none';
-            nativeMapsButton.style.display = 'none';
-            
-            // Clear any existing interval when location is reset
-            if (window.relativeTimeInterval) {
-                clearInterval(window.relativeTimeInterval);
-                window.relativeTimeInterval = null;
-            }
-        }
-    }
-
-    // Declare the electronAPI object for TypeScript awareness in the script tag
-    // Note: This assumes preload script successfully exposes electronAPI
-    /* global window */
-
-    // Listener for initial discovery (LOGGING ONLY)
-    if (window.electronAPI && typeof window.electronAPI.onClientDiscovered === 'function') {
-      window.electronAPI.onClientDiscovered((client) => {
-        console.log(`[Renderer] Received 'client-discovered':`, client);
-        // NO UI updates here
-      });
-    } else {
-      console.error('[Renderer] window.electronAPI.onClientDiscovered not found!');
-    }
-
-    // Listener for ACTUAL connection via WebSocket
-    if (window.electronAPI && typeof window.electronAPI.onClientConnected === 'function') {
-      window.electronAPI.onClientConnected((clientInfo) => {
-        console.log(`[Renderer] Received 'client-connected':`, clientInfo);
-        const status = document.getElementById('status');
-        const clientInfoDiv = document.getElementById('clientInfo');
-        const statusInfoDiv = document.getElementById('statusInfo');
-        const clientIpSpan = document.getElementById('clientIp');
-
-        if (!status || !clientInfoDiv || !statusInfoDiv || !clientIpSpan) {
-          console.error('[Renderer] UI elements not found for connection update!');
-          return;
-        }
-        console.log('[Renderer] Updating UI to connected state.');
-        status.textContent = 'Phone Connected!';
-        status.className = 'status connected';
-
-        clientInfoDiv.style.display = 'block';
-        statusInfoDiv.style.display = 'block';
-        clientIpSpan.textContent = clientInfo.ip || 'unknown';
-      });
-    } else {
-       console.error('[Renderer] window.electronAPI.onClientConnected not found!');
-    }
-
-    // Listener for DISCONNECTION
-    if (window.electronAPI && typeof window.electronAPI.onClientDisconnected === 'function') {
-      window.electronAPI.onClientDisconnected((clientInfo) => {
-        console.log(`[Renderer] Received 'client-disconnected':`, clientInfo);
-        const status = document.getElementById('status');
-        const clientInfoDiv = document.getElementById('clientInfo');
-        const statusInfoDiv = document.getElementById('statusInfo');
-
-        if (!status || !clientInfoDiv || !statusInfoDiv) {
-          console.error('[Renderer] UI elements not found for disconnection update!');
-          return;
-        }
-        console.log('[Renderer] Updating UI to disconnected state.');
-        status.textContent = 'Waiting for phone connection...';
-        status.className = 'status disconnected';
-
-        clientInfoDiv.style.display = 'none';
-        statusInfoDiv.style.display = 'none';
-      });
-    } else {
-      console.error('[Renderer] window.electronAPI.onClientDisconnected not found!');
-    }
-
-    // Listener for status updates
-    if (window.electronAPI && typeof window.electronAPI.onStatusUpdate === 'function') {
-      window.electronAPI.onStatusUpdate((update) => {
-        console.log(`[Renderer] Received 'status-update':`, update);
-        
-        switch (update.evt) {
-            case 'SIGNAL':
-                if (update.signal) updateSignalStatus(update.signal);
-                break;
-            case 'BATTERY':
-                if (update.battery) updateBatteryStatus(update.battery);
-                break;
-            case 'LOC':
-                if (update.location) updateLocation(update.location);
-                break;
-            default:
-                console.warn('[Renderer] Received unknown status update event type:', update);
-        }
-      });
-    } else {
-      console.error('[Renderer] window.electronAPI.onStatusUpdate not found!');
-    }
-
-    console.log('[Renderer] Initializing listeners.');
-    
-    // Set up the Ask for location button
-    const askLocationButton = document.getElementById('askLocationButton');
-    if (askLocationButton) {
-      askLocationButton.onclick = () => {
-        console.log('[Renderer] Requesting location update from device');
-        if (window.electronAPI && typeof window.electronAPI.sendCommand === 'function') {
-          window.electronAPI.sendCommand('LOCATE');
-        } else {
-          console.error('[Renderer] sendCommand function not available');
-        }
-      };
-    } else {
-      console.error('[Renderer] Ask location button not found');
-    }
-    
-    // Listen for command status updates (success/failure)
-    if (window.electronAPI && typeof window.electronAPI.onCommandStatus === 'function') {
-      window.electronAPI.onCommandStatus((status) => {
-        console.log(`[Renderer] Command status received:`, status);
-        // You can add UI feedback here, like toasts or status messages
-      });
-    }
-
-    // Set up the export data button
-    const exportDataButton = document.getElementById('exportDataButton');
-    if (exportDataButton) {
-      exportDataButton.onclick = () => {
-        console.log('[Renderer] Exporting communication data');
-        if (window.electronAPI && typeof window.electronAPI.exportCommunicationData === 'function') {
-          window.electronAPI.exportCommunicationData();
-          showToast('Exporting data...');
-        } else {
-          console.error('[Renderer] exportCommunicationData function not available');
-          showToast('Error: Export function not available');
-        }
-      };
-    } else {
-      console.error('[Renderer] Export data button not found');
-    }
-    
-    // Listen for export status updates
-    if (window.electronAPI && typeof window.electronAPI.onExportStatus === 'function') {
-      window.electronAPI.onExportStatus((status) => {
-        console.log(`[Renderer] Export status received:`, status);
-        if (status.success) {
-          showToast(`Data exported successfully to: ${status.filePath}`);
-        } else {
-          showToast(`Export failed: ${status.reason || 'Unknown error'}`);
-        }
-      });
-    }
-    
-    // Function to show toast notifications
+    let toastTimer = null;
     function showToast(message, duration = 3000) {
-      const toast = document.getElementById('toast');
-      if (toast) {
-        toast.textContent = message;
-        toast.classList.add('show');
-        setTimeout(() => {
-          toast.classList.remove('show');
-        }, duration);
-      }
+      $('toast').textContent = message;
+      $('toast').classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => $('toast').classList.remove('show'), duration);
     }
+
+    // Phone connection
+
+    function setConnected(connected) {
+      $('connection').textContent = connected ? 'Phone connected' : 'Waiting for phone';
+      $('connection').className = `connection ${connected ? 'good' : 'unknown'}`;
+      $('setup').hidden = connected;
+      $('phone').hidden = !connected;
+    }
+
+    api.onClientConnected(clientInfo => {
+      setConnected(true);
+      $('connection').title = clientInfo.ip || '';
+    });
+    api.onClientDisconnected(() => setConnected(false));
+
+    // Phone status
+
+    const SERVICE_LABELS = {
+      OUT_OF_SERVICE: 'No signal',
+      EMERGENCY_ONLY: 'Emergency calls only',
+      POWER_OFF: 'Mobile network is off'
+    };
+    const NETWORK_LABELS = { '5G_NR': '5G', LTE: 'LTE', '3G': '3G', '2G': '2G' };
+
+    function showSignal({ dbm, status, type }) {
+      const inService = status === 'IN_SERVICE' || status === 'ROAMING';
+      // The phone sends 0 or a very low number when it can't read the strength
+      const hasStrength = inService && dbm < 0 && dbm > -200;
+
+      // Based on typical LTE signal strengths
+      let label = SERVICE_LABELS[status] ?? 'Unknown';
+      let color = status in SERVICE_LABELS ? 'down' : 'unknown';
+      if (hasStrength) {
+        [label, color] = dbm >= -90 ? ['Strong', 'good'] : dbm >= -105 ? ['Fair', 'slow'] : ['Weak', 'down'];
+      } else if (inService) {
+        [label, color] = ['Connected', 'good'];
+      }
+
+      $('signalValue').textContent = label;
+      $('signalValue').className = `value ${color}`;
+      $('signalDetails').textContent = [
+        inService && (NETWORK_LABELS[type] ?? 'Unknown network type'),
+        hasStrength && `${dbm} dBm`
+      ].filter(Boolean).join(', ');
+    }
+
+    function showBattery({ level, charging }) {
+      $('batteryValue').textContent = `${level}%`;
+      $('batteryValue').className = `value ${level <= 20 && !charging ? 'down' : ''}`;
+      $('batteryDetails').textContent = charging ? 'Charging' : 'Not charging';
+    }
+
+    let lastLocation = null;
+
+    function showLocation(location) {
+      // The phone sends zeros without a timestamp when it has no location
+      if (!location.timestamp) return;
+      lastLocation = location;
+      const accuracy = location.acc == null ? '' : ` (within ${Math.round(location.acc)} m)`;
+      $('locationValue').textContent = `${location.lat.toFixed(4)}, ${location.lon.toFixed(4)}${accuracy}`;
+      $('googleMapsButton').hidden = false;
+      $('nativeMapsButton').hidden = !nativeMaps;
+      showLocationAge();
+    }
+
+    function showLocationAge() {
+      if (!lastLocation) return;
+      const time = new Date(lastLocation.timestamp);
+      const minutes = Math.floor((Date.now() - time) / 60000);
+      $('locationAge').textContent = minutes < 1 ? 'Just now'
+        : minutes < 60 ? `${minutes} min ago`
+        : time.toLocaleString();
+      $('locationAge').title = time.toLocaleString();
+    }
+    setInterval(showLocationAge, 30000);
+
+    const nativeMaps = {
+      darwin: { label: 'Open in Apple Maps', url: ({ lat, lon }) => `maps://?ll=${lat},${lon}&q=${lat},${lon}` },
+      win32: { label: 'Open in Bing Maps', url: ({ lat, lon }) => `bingmaps:?cp=${lat}~${lon}&lvl=16` }
+    }[api.getPlatform()];
+    if (nativeMaps) {
+      $('nativeMapsButton').textContent = nativeMaps.label;
+      $('nativeMapsButton').onclick = () => api.openExternalLink(nativeMaps.url(lastLocation));
+    }
+    $('googleMapsButton').onclick = () =>
+      api.openExternalLink(`https://www.google.com/maps?q=${lastLocation.lat},${lastLocation.lon}`);
+
+    $('locateButton').onclick = () => api.sendCommand('LOCATE');
+    api.onCommandStatus(status => {
+      if (status.command !== 'LOCATE') return;
+      showToast(status.success ? 'Asked the phone for its location' : 'Could not reach the phone');
+    });
+
+    api.onStatusUpdate(update => {
+      if (update.evt === 'SIGNAL') showSignal(update.signal);
+      else if (update.evt === 'BATTERY') showBattery(update.battery);
+      else if (update.evt === 'LOC') showLocation(update.location);
+    });
 
     // Connection recording
-    const recordingToggle = document.getElementById('recordingToggle');
-    const recordingName = document.getElementById('recordingName');
-    const recordingStatus = document.getElementById('recordingStatus');
-    const QUALITY_LABELS = {
-      good: '🟢 Good',
-      slow: '🟠 Slow',
-      down: '🔴 No internet',
-      unknown: '⚪ Phone not connected'
-    };
-    let wasRecording = null;
 
-    function formatDuration(ms) {
-      const seconds = Math.round(ms / 1000);
-      const minutes = Math.floor(seconds / 60);
-      const hours = Math.floor(minutes / 60);
-      if (hours > 0) return `${hours} h ${minutes % 60} min`;
-      if (minutes > 0) return `${minutes} min ${seconds % 60} s`;
-      return `${seconds} s`;
+    const QUALITY_LABELS = {
+      good: 'Good connection',
+      slow: 'Slow connection',
+      down: 'No internet',
+      unknown: 'Phone not connected'
+    };
+    let recordingState = null;
+
+    function showRecordingState(state) {
+      const changed = state.recording !== recordingState?.recording;
+      if (changed && recordingState && !state.recording) $('recordingName').value = '';
+      recordingState = state;
+
+      $('recordButton').textContent = state.recording ? 'Stop recording' : 'Start recording';
+      $('recordButton').classList.toggle('primary', !state.recording);
+      $('recordingName').disabled = state.recording;
+      $('recordingQuality').textContent = !state.recording ? '' : QUALITY_LABELS[state.quality] ?? 'Checking…';
+      $('recordingQuality').className = state.quality ?? 'unknown';
+      showRecordingStatus();
+      if (changed) refreshRecordings();
     }
 
-    function updateRecordingState(state) {
-      recordingToggle.checked = state.recording;
-      recordingName.disabled = state.recording;
-
-      if (!state.recording) {
-        recordingStatus.textContent = 'Off. Uses about 15 MB of mobile data per hour when on.';
-      } else {
-        const parts = [
-          `Recording since ${new Date(state.startedAt).toLocaleTimeString()}`,
-          state.quality ? QUALITY_LABELS[state.quality] : 'Checking...'
-        ];
-        if (state.pingMs !== null) parts.push(`${state.pingMs} ms`);
-        if (state.kbps !== null) parts.push(`${(state.kbps / 1000).toFixed(1)} Mbit/s`);
-        recordingStatus.textContent = parts.join(' | ');
+    function showRecordingStatus() {
+      if (!recordingState?.recording) {
+        $('recordingStatus').textContent = 'Logs where the internet drops out or slows down. Uses about 15 MB of mobile data per hour.';
+        return;
       }
-
-      if (state.recording !== wasRecording) {
-        if (wasRecording && !state.recording) recordingName.value = '';
-        wasRecording = state.recording;
-        refreshRecordings();
-      }
+      const { startedAt, pingMs, kbps } = recordingState;
+      $('recordingStatus').textContent = [
+        `Recording for ${formatDuration(Date.now() - startedAt)}`,
+        pingMs !== null && `response ${pingMs} ms`,
+        kbps !== null && `speed ${(kbps / 1000).toFixed(1)} Mbit/s`
+      ].filter(Boolean).join(', ');
     }
 
     async function refreshRecordings() {
-      const recordings = await window.electronAPI.listRecordings();
-      // The current recording is shown in the status line instead
-      const finished = wasRecording ? recordings.slice(1) : recordings;
-      const table = document.getElementById('recordingsList');
-      table.style.display = finished.length > 0 ? '' : 'none';
-      table.querySelector('tbody').replaceChildren(...finished.map(recording => {
+      const recordings = await api.listRecordings();
+      // The current recording is shown above the list instead
+      const finished = recordingState?.recording ? recordings.slice(1) : recordings;
+      $('recordings').hidden = finished.length === 0;
+      $('recordings').querySelector('tbody').replaceChildren(...finished.map(recording => {
         const row = document.createElement('tr');
-        const date = new Date(recording.start).toLocaleString();
-        const cells = [
-          recording.name ? `${recording.name} (${date})` : date,
+        const date = new Date(recording.start).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+        const nameCell = row.insertCell();
+        nameCell.textContent = recording.name || date;
+        if (recording.name) {
+          const small = document.createElement('small');
+          small.textContent = date;
+          nameCell.append(small);
+        }
+        for (const text of [
           formatDuration(recording.end - recording.start),
           recording.dropouts.length,
           formatDuration(recording.totals.down),
           formatDuration(recording.totals.slow)
-        ];
-        for (const cell of cells) {
-          row.insertCell().textContent = cell;
+        ]) {
+          row.insertCell().textContent = text;
         }
         return row;
       }));
     }
 
-    recordingToggle.onchange = async () => {
+    async function toggleRecording() {
+      $('recordButton').disabled = true;
       try {
-        if (recordingToggle.checked) {
-          await window.electronAPI.startRecording(recordingName.value);
-        } else {
-          await window.electronAPI.stopRecording();
-        }
+        if (recordingState?.recording) await api.stopRecording();
+        else await api.startRecording($('recordingName').value);
       } catch (error) {
-        showToast(`Recording failed: ${error.message}`);
-        updateRecordingState(await window.electronAPI.getRecordingState());
+        showToast(`Recording failed: ${error.message}`, 10000);
+      } finally {
+        $('recordButton').disabled = false;
       }
-    };
-    document.getElementById('showMapButton').onclick = () => window.electronAPI.showMap();
-    document.getElementById('showRecordingFilesButton').onclick = () => window.electronAPI.showRecordingFiles();
-    window.electronAPI.onRecordingState(updateRecordingState);
-    window.electronAPI.onRecordingError(message => showToast(`Recording stopped: ${message}`, 10000));
-    window.electronAPI.getRecordingState().then(updateRecordingState);
+    }
 
-    // Clear interval when the window is unloaded to prevent memory leaks
-    window.addEventListener('beforeunload', () => {
-        if (window.relativeTimeInterval) {
-            clearInterval(window.relativeTimeInterval);
-        }
+    $('recordButton').onclick = toggleRecording;
+    $('recordingName').onkeydown = event => {
+      if (event.key === 'Enter') toggleRecording();
+    };
+    $('showMapButton').onclick = () => api.showMap();
+    $('showFilesButton').onclick = () => api.showRecordingFiles();
+    api.onRecordingState(showRecordingState);
+    api.onRecordingError(message => showToast(`Recording stopped: ${message}`, 10000));
+    api.getRecordingState().then(showRecordingState);
+
+    // Raw data export
+
+    $('exportButton').onclick = () => api.exportCommunicationData();
+    api.onExportStatus(status => {
+      if (status.success) showToast(`Saved to ${status.filePath}`);
+      else if (!status.canceled) showToast(`Export failed: ${status.reason || 'Unknown error'}`);
     });
   </script>
 </body>
-</html> 
+</html>
