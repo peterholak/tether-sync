@@ -1,7 +1,8 @@
-import { app, BrowserWindow, ipcMain, shell, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, dialog, powerSaveBlocker } from 'electron';
 import path from 'path';
 import { DiscoveryServer } from './discovery-server';
 import { StatusServer, StatusUpdate, BatteryUpdate, LocationUpdate, SignalUpdate } from './status-server';
+import { Recorder, RecorderState } from './recorder';
 import WebSocket from 'ws';
 import fs from 'fs';
 
@@ -12,6 +13,8 @@ const SECRET = 'your-secret-here'; // In production, this should be securely sto
 let mainWindow: BrowserWindow | null = null;
 let discoveryServer: DiscoveryServer;
 let statusServer: StatusServer;
+let recorder: Recorder;
+let powerSaveBlockerId: number | null = null;
 
 // --- State Tracking --- 
 let isClientConnected: boolean = false;
@@ -36,6 +39,45 @@ function safeSendToWindow(channel: string, data: any): void {
     // Only log if window is still open but send failed
     console.error(`[Main] Error sending to window (${channel}):`, error);
   }
+}
+
+function setUpRecorder(): void {
+  const recordingsDirectory = path.join(app.getPath('userData'), 'recordings');
+  recorder = new Recorder({
+    directory: recordingsDirectory,
+    pingPhone: () => statusServer.pingClient()
+  });
+
+  recorder.on('state', (state: RecorderState) => {
+    // Without this, macOS slows down the checks while the window is in the background
+    if (state.recording && powerSaveBlockerId === null) {
+      powerSaveBlockerId = powerSaveBlocker.start('prevent-app-suspension');
+    } else if (!state.recording && powerSaveBlockerId !== null) {
+      powerSaveBlocker.stop(powerSaveBlockerId);
+      powerSaveBlockerId = null;
+      // Also covers a recording that ended because of a write error
+      statusServer.sendCommand('TRACK_STOP');
+    }
+    safeSendToWindow('recording-state', state);
+  });
+  recorder.on('writeError', (error: Error) => {
+    safeSendToWindow('recording-error', error.message);
+  });
+
+  ipcMain.handle('recording-start', (_, name: string) => {
+    if (recorder.isRecording) return;
+    recorder.start(name);
+    statusServer.sendCommand('TRACK_START');
+    if (lastSignalUpdate) recorder.handleStatusUpdate(lastSignalUpdate);
+    if (lastLocationUpdate) recorder.handleStatusUpdate(lastLocationUpdate);
+  });
+  ipcMain.handle('recording-stop', () => recorder.stop());
+  ipcMain.handle('recording-get-state', () => recorder.getState());
+  ipcMain.handle('recording-list', () => recorder.list());
+  ipcMain.handle('recording-show-files', () => {
+    fs.mkdirSync(recordingsDirectory, { recursive: true });
+    return shell.openPath(recordingsDirectory);
+  });
 }
 
 function createWindow(): void {
@@ -108,6 +150,7 @@ app.whenReady().then(() => {
 
   // Instantiate StatusServer
   statusServer = new StatusServer();
+  setUpRecorder();
   
   // Listen for events FROM StatusServer regarding the connection lifecycle
   statusServer.on('clientConnected', (clientWs: WebSocket, clientIp: string) => {
@@ -118,6 +161,11 @@ app.whenReady().then(() => {
     lastBatteryUpdate = null; 
     lastLocationUpdate = null;
     lastSignalUpdate = null;
+
+    // The phone stops tracking when the connection closes, so ask again after a reconnect
+    if (recorder.isRecording) {
+      statusServer.sendCommand('TRACK_START');
+    }
 
     // Notify renderer about connection
     safeSendToWindow('client-connected', { ip: clientIp });
@@ -136,6 +184,7 @@ app.whenReady().then(() => {
         lastSignalUpdate = update;
         break;
     }
+    recorder.handleStatusUpdate(update);
     console.log(`[Main] Forwarding ${update.evt} update to renderer.`);
     safeSendToWindow('status-update', update);
   });
@@ -261,6 +310,10 @@ app.whenReady().then(() => {
       createWindow();
     }
   });
+});
+
+app.on('before-quit', () => {
+  recorder?.stop();
 });
 
 app.on('window-all-closed', () => {

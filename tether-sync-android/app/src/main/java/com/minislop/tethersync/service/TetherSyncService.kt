@@ -1,5 +1,6 @@
 package com.minislop.tethersync.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
@@ -192,7 +195,15 @@ class TetherSyncService : Service() {
         createNotificationChannel()
         
         // Start as foreground service
-        startForeground(NOTIFICATION_ID, createNotification("Initializing..."))
+        // The location type keeps location working with the screen off, but requires the permission
+        val hasLocationPermission = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        startForeground(
+            NOTIFICATION_ID,
+            createNotification("Initializing..."),
+            if (hasLocationPermission) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        )
         
         // Start the WebSocket server in a separate thread
         serviceScope.launch {
@@ -238,6 +249,7 @@ class TetherSyncService : Service() {
             // Stop all monitoring
             signalMonitor.stopMonitoring()
             batteryMonitor.stopMonitoring()
+            locationMonitor.stopContinuousTracking()
             
             // Stop WebSocket server with a timeout to ensure proper shutdown
             try {
@@ -360,11 +372,23 @@ class TetherSyncService : Service() {
         serviceScope.launch {
             webSocketServer.commandsFlow.collect { commandMsg ->
                 try {
-                    // Process command - supports LOCATE and connection events
+                    // Process command - supports LOCATE, TRACK_START, TRACK_STOP and connection events
                     if (commandMsg.contains("\"cmd\":\"LOCATE\"")) {
                         Log.d(TAG, "Received LOCATE command")
-                        val location = locationMonitor.getHighAccuracyLocation()
-                        Log.d(TAG, "Sending location response: $location")
+                        // Can take a while, so don't hold up the commands that follow
+                        serviceScope.launch {
+                            val location = locationMonitor.getHighAccuracyLocation()
+                            Log.d(TAG, "Sending location response: $location")
+                        }
+                    } else if (commandMsg.contains("\"cmd\":\"TRACK_START\"")) {
+                        locationMonitor.startContinuousTracking()
+                    } else if (commandMsg.contains("\"cmd\":\"TRACK_STOP\"")) {
+                        locationMonitor.stopContinuousTracking()
+                    } else if (commandMsg == "CONNECTION_CLOSED") {
+                        // The laptop asks again when it reconnects, if it's still recording
+                        if (!webSocketServer.hasConnectedClients()) {
+                            locationMonitor.stopContinuousTracking()
+                        }
                     } else if (commandMsg == "CONNECTION_ESTABLISHED") {
                         Log.d(TAG, "New client connected, sending initial state")
                         // Send current state to the new client
@@ -409,7 +433,8 @@ class TetherSyncService : Service() {
             // Get a location on significant changes:
             // 1. Service state changes (in/out of service)
             // 2. Network type changes (LTE/5G/3G/etc.)
-            if (statusChanged || networkTypeChanged) {
+            // Not needed during continuous tracking, which already sends regular locations.
+            if (!locationMonitor.isActiveTracking) {
                 Log.d(TAG, "Getting location due to signal change")
                 // First check if there's a very recent location available
                 val recentLocation = locationMonitor.getRecentLocationIfAvailable(maxAgeMs = 30 * 1000) // 30 seconds max age

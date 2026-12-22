@@ -52,6 +52,8 @@ interface CommunicationLogEntry {
   data: any;
 }
 
+const MAX_MISSED_PINGS = 5;
+
 // Add this helper function near the top of the file
 function isWindowClosedError(error: any): boolean {
   return error.message?.includes('Object has been destroyed') || 
@@ -63,6 +65,7 @@ export class StatusServer extends EventEmitter {
   // No longer a server, but manages the single client connection
   private activeClientConnection: WebSocket | null = null;
   private activeClientIp: string | null = null;
+  private missedPings = 0;
   private connectionAttemptTimer: NodeJS.Timeout | null = null;
   private connectionRetryDelay = 5000; // 5 seconds
   private communicationLog: CommunicationLogEntry[] = [];
@@ -101,6 +104,7 @@ export class StatusServer extends EventEmitter {
     ws.on('open', () => {
       console.log(`[StatusServer] Successfully connected to client: ${ip}`);
       this.activeClientConnection = ws;
+      this.missedPings = 0;
       this.activeClientIp = ip; // Confirm IP on successful connect
        if (this.connectionAttemptTimer) {
             clearTimeout(this.connectionAttemptTimer);
@@ -251,6 +255,36 @@ export class StatusServer extends EventEmitter {
       console.error(`[StatusServer] Failed to send command: ${errorMessage}`);
       return false;
     }
+  }
+
+  /**
+   * Check that the phone still responds. A lost Wi-Fi connection can otherwise go unnoticed
+   * for minutes, because the socket stays open.
+   */
+  pingClient(timeoutMs: number = 3000): Promise<boolean> {
+    const ws = this.activeClientConnection;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      return Promise.resolve(false);
+    }
+
+    return new Promise(resolve => {
+      const finish = (responded: boolean) => {
+        clearTimeout(timer);
+        ws.off('pong', onPong);
+        this.missedPings = responded ? 0 : this.missedPings + 1;
+        if (this.missedPings >= MAX_MISSED_PINGS && ws === this.activeClientConnection) {
+          // Closing the dead connection lets the phone be discovered again
+          console.warn('[StatusServer] Phone stopped responding, closing the connection.');
+          this.logCommunication('received', { event: 'CONNECTION_UNRESPONSIVE' });
+          this.handleDisconnection(this.activeClientIp);
+        }
+        resolve(responded);
+      };
+      const onPong = () => finish(true);
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      ws.on('pong', onPong);
+      ws.ping();
+    });
   }
 
   private isValidUpdate(update: StatusUpdate): boolean {

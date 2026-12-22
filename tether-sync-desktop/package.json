@@ -6,7 +6,7 @@
     "start": "npm run build && electron .",
     "build": "tsc && cp -r src/*.html dist/",
     "watch": "tsc -w",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "npm run build && node --test dist/*.test.js"
   },
   "keywords": [],
   "author": "",
