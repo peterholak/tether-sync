@@ -37,6 +37,18 @@ private func fix(_ seconds: Int64, _ lat: Double, _ lon: Double, acc: Double = 1
         #expect(abs(try #require(dropout.to).lat - 51.2) < 1e-9)
     }
 
+    @Test func listsNetworksDuringDropout() {
+        func signal(_ seconds: Int64, _ type: String, status: String = "IN_SERVICE") -> RecordingEvent {
+            .signal(t: base + seconds * 1000, dbm: -100, status: status, network: type)
+        }
+        let result = segments(of: [
+            signal(0, "3G"), signal(1, "5G_NR"), sample(0, .good), sample(3, .down), signal(4, "LTE"),
+            signal(5, "LTE", status: "OUT_OF_SERVICE"), signal(6, "LTE"), sample(9, .good), signal(10, "3G"),
+            sample(12, .good),
+        ])
+        #expect(result.map(\.networks) == [["3G", "5G"], ["5G", "LTE", "No signal"], ["LTE", "3G"]])
+    }
+
     @Test func doesNotCountTimeAsleepAsDropout() {
         let result = segments(of: [sample(0, .down), sample(3, .down), sample(3600, .good), sample(3603, .good)])
         #expect(result.map(\.quality) == [.down, .unknown, .good])

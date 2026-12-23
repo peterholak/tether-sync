@@ -66,8 +66,15 @@ struct MapView: View {
         return Button {
             show(positions, minimumMeters: 1000)
         } label: {
-            Text("\(formatTime(dropout.start)), \(formatDuration(dropout.duration))"
-                + (positions.isEmpty ? " (unknown place)" : ""))
+            VStack(alignment: .leading) {
+                Text("\(formatTime(dropout.start)), \(formatDuration(dropout.duration))"
+                    + (positions.isEmpty ? " (unknown place)" : ""))
+                if !dropout.networks.isEmpty {
+                    Text(dropout.networks.joined(separator: ", "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .buttonStyle(.plain)
         .foregroundStyle(positions.isEmpty ? Color.secondary : .red)

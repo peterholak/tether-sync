@@ -142,6 +142,8 @@ public struct Segment: Equatable, Sendable {
     public var end: Milliseconds
     public var from: Position?
     public var to: Position?
+    /// The mobile networks that the phone was on, such as "LTE" or "No signal".
+    public var networks: [String] = []
 
     public var duration: Milliseconds { end - start }
 }
@@ -249,7 +251,18 @@ public func segments(of events: [RecordingEvent]) -> [Segment] {
         }
     }
 
+    let networks: [(t: Milliseconds, label: String)] = events.compactMap { event in
+        guard case let .signal(t, dbm, status, network) = event else { return nil }
+        let signal = Signal(dbm: dbm, status: status, type: network)
+        return (t, signal.inService ? signal.networkLabel ?? "Unknown network type" : signal.label)
+    }
+
     for i in segments.indices {
+        let before = networks.last { $0.t <= segments[i].start }
+        let during = networks.filter { $0.t > segments[i].start && $0.t < segments[i].end }
+        for (_, label) in [before].compactMap({ $0 }) + during where !segments[i].networks.contains(label) {
+            segments[i].networks.append(label)
+        }
         segments[i].from = position(at: segments[i].start, in: fixes)
         segments[i].to = position(at: segments[i].end, in: fixes)
     }

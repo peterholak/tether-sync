@@ -28,7 +28,7 @@ Click *Start Recording* in the desktop app to log how well the mobile internet w
 
 Each recording is a separate `.jsonl` file with one event per line, in `~/Library/Application Support/tether-sync-desktop/recordings` (*Show Files* opens it).
 
-*Show on Map* draws the recordings on a map, coloured by quality. Tick several to compare trips, and click a dropout in the list to zoom to it. The background map comes from Apple Maps, so it needs internet, but the routes show up without it.
+*Show on Map* draws the recordings on a map, coloured by quality. Tick several to compare trips, and click a dropout in the list to zoom to it. The list also shows the mobile networks the phone was on during each dropout. The background map comes from Apple Maps, so it needs internet, but the routes show up without it.
 
 ## Testing with scripts
 
