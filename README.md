@@ -22,7 +22,7 @@ The menu bar shows the phone's signal, and warns about dropouts during a recordi
 
 Click *Start Recording* in the desktop app to log how well the mobile internet works along the way. While it's on:
 
-*   The laptop sends a tiny DNS query to 1.1.1.1 and 8.8.8.8 every 3 seconds, and downloads 100 kB from `speed.cloudflare.com` every 30 seconds (about 15 MB per hour in total).
+*   The laptop sends a tiny DNS query to 1.1.1.1 and 8.8.8.8 every 3 seconds, repeats it after a second without a response, and downloads 100 kB from `speed.cloudflare.com` every 30 seconds (about 15 MB per hour in total).
 *   The phone sends its location every 5 seconds, which uses more battery.
 *   Each moment is marked as `good`, `slow` (response over 500 ms or speed under 1 Mbit/s), `down` (no response), or `unknown` (the phone itself isn't connected).
 

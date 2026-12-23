@@ -2,13 +2,15 @@ import Foundation
 import Network
 import TetherSyncCore
 
-/// Checks whether the internet responds, with one tiny DNS query to each server.
+/// Checks whether the internet responds, with a tiny DNS query to each server.
 ///
 /// The queries go straight to the servers over new sockets, unlike normal lookups, which can be
 /// answered from a cache or hang for long when offline.
 final class InternetPing: @unchecked Sendable { // All state is only used on `queue`
     private static let servers: [NWEndpoint.Host] = ["1.1.1.1", "8.8.8.8"]
     private static let timeout = 3.0
+    /// A lost packet makes the response slow, but doesn't count as a dropout.
+    private static let sendTimes = [0.0, 1.0, 2.0]
 
     private let queue = DispatchQueue(label: "InternetPing")
     private var connections: [NWConnection] = []
@@ -33,7 +35,12 @@ final class InternetPing: @unchecked Sendable { // All state is only used on `qu
                 self.finish(Int((startTime.duration(to: .now) / .milliseconds(1)).rounded()))
             }
             connection.start(queue: queue)
-            connection.send(content: query.packet, completion: .idempotent)
+            for time in Self.sendTimes {
+                queue.asyncAfter(deadline: .now() + time) {
+                    guard self.continuation != nil else { return }
+                    connection.send(content: query.packet, completion: .idempotent)
+                }
+            }
             return connection
         }
         queue.asyncAfter(deadline: .now() + Self.timeout) { self.finish(nil) }
