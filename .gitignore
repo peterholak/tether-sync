@@ -3,3 +3,5 @@
 **/node_modules
 **/dist
 **/release
+**/.build
+/tether-sync-mac/build
