@@ -432,15 +432,17 @@ class TetherSyncService : Service() {
                 Log.d(TAG, "Getting location due to signal change")
                 // This can take a while, and must not hold up later signal updates
                 serviceScope.launch {
-                    // First check if there's a very recent location available
-                    val recentLocation = locationMonitor.getRecentLocationIfAvailable(maxAgeMs = 30 * 1000) // 30 seconds max age
+                    // First check if there's a recent location available. The phone can switch between
+                    // LTE and 5G very often, so an older location will do for that to save battery.
+                    val maxAgeMs = if (statusChanged) 30 * 1000L else 5 * 60 * 1000L
+                    val recentLocation = locationMonitor.getRecentLocationIfAvailable(maxAgeMs = maxAgeMs)
                 
                     if (recentLocation != null) {
-                        // Use the very recent location
-                        Log.d(TAG, "Using very recent location for signal change update")
+                        // Use the recent location
+                        Log.d(TAG, "Using recent location for signal change update")
                     } else {
-                        // No very recent location available, request a high-accuracy location
-                        Log.d(TAG, "No very recent location available, requesting high-accuracy location")
+                        // No recent location available, request a high-accuracy location
+                        Log.d(TAG, "No recent location available, requesting high-accuracy location")
                         locationMonitor.getHighAccuracyLocation()
                     }
                 }

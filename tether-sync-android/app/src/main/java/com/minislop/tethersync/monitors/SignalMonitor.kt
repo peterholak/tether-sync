@@ -30,13 +30,17 @@ class SignalMonitor(private val context: Context) {
     private var lastNetworkType = "UNKNOWN"
     private var isRegistered = false
     
+    // The network type from the status bar, once Android has reported it
+    private var displayedNetworkType: String? = null
+    
     private val signalThreshold = 10 // Report changes greater than this value (in dBm)
     
     // Use TelephonyCallback for Android 12+ (S+)
     private val telephonyCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         object : TelephonyCallback(), 
                 TelephonyCallback.SignalStrengthsListener, 
-                TelephonyCallback.ServiceStateListener {
+                TelephonyCallback.ServiceStateListener,
+                TelephonyCallback.DisplayInfoListener {
             
             override fun onSignalStrengthsChanged(signalStrength: SignalStrength) {
                 processSignalStrength(signalStrength)
@@ -44,6 +48,10 @@ class SignalMonitor(private val context: Context) {
             
             override fun onServiceStateChanged(serviceState: ServiceState) {
                 processServiceState(serviceState)
+            }
+            
+            override fun onDisplayInfoChanged(displayInfo: TelephonyDisplayInfo) {
+                processDisplayInfo(displayInfo)
             }
         }
     } else null
@@ -59,6 +67,11 @@ class SignalMonitor(private val context: Context) {
             @Deprecated("Deprecated in Java")
             override fun onServiceStateChanged(serviceState: ServiceState) {
                 processServiceState(serviceState)
+            }
+            
+            @Deprecated("Deprecated in Java")
+            override fun onDisplayInfoChanged(displayInfo: TelephonyDisplayInfo) {
+                processDisplayInfo(displayInfo)
             }
         }
     } else null
@@ -83,7 +96,8 @@ class SignalMonitor(private val context: Context) {
                     telephonyManager.listen(
                         it,
                         PhoneStateListener.LISTEN_SIGNAL_STRENGTHS or 
-                                PhoneStateListener.LISTEN_SERVICE_STATE
+                                PhoneStateListener.LISTEN_SERVICE_STATE or
+                                PhoneStateListener.LISTEN_DISPLAY_INFO_CHANGED
                     )
                 }
             }
@@ -115,6 +129,7 @@ class SignalMonitor(private val context: Context) {
                 }
             }
             isRegistered = false
+            displayedNetworkType = null
             Log.d(TAG, "Signal monitoring stopped")
         } catch (e: Exception) {
             Log.e(TAG, "Error stopping signal monitoring", e)
@@ -130,7 +145,7 @@ class SignalMonitor(private val context: Context) {
             val serviceState = telephonyManager.serviceState
             
             // Get current network type
-            val networkType = getNetworkTypeString(telephonyManager.dataNetworkType)
+            val networkType = getCurrentNetworkType()
             
             // Get signal strength
             val signalStrength = telephonyManager.signalStrength
@@ -183,10 +198,31 @@ class SignalMonitor(private val context: Context) {
         
         // Service state changes are always significant
         if (stateString != lastServiceState) {
-            val networkType = getNetworkTypeString(telephonyManager.dataNetworkType)
+            val networkType = getCurrentNetworkType()
             emitSignalUpdate(lastDbm, stateString, networkType)
         }
     }
+    
+    /**
+     * Process network type callbacks, for example when switching between LTE and 5G
+     */
+    private fun processDisplayInfo(displayInfo: TelephonyDisplayInfo) {
+        val networkType = when (displayInfo.overrideNetworkType) {
+            // Most 5G networks still use LTE for the main connection, and report that as the type
+            TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA,
+            TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED,
+            3 /* OVERRIDE_NETWORK_TYPE_NR_NSA_MMWAVE, only used by Android 11 */ -> "5G_NR"
+            else -> getNetworkTypeString(displayInfo.networkType)
+        }
+        // Unknown while there's no data connection, which doesn't mean that the network changed
+        if (networkType == "UNKNOWN") return
+        
+        displayedNetworkType = networkType
+        emitSignalUpdate(lastDbm, lastServiceState, networkType)
+    }
+    
+    private fun getCurrentNetworkType(): String =
+        displayedNetworkType ?: getNetworkTypeString(telephonyManager.dataNetworkType)
     
     /**
      * Emit signal update through the flow

@@ -22,16 +22,16 @@ class UdpDiscoveryBroadcaster {
     private val BROADCAST_PORT = 5958 // Default discovery port
 
     /**
-     * Determine the correct subnet broadcast address by scanning all network interfaces.
+     * The broadcast addresses of all connected networks. The phone can be on another Wi-Fi network
+     * while its hotspot is on, and there's no reliable way to tell which of them is the hotspot.
      */
-    private fun getBroadcastAddress(): InetAddress? {
-        NetworkInterface.getNetworkInterfaces().toList().forEach { networkInterface ->
-            networkInterface.interfaceAddresses.forEach { interfaceAddress ->
-                interfaceAddress.broadcast?.let { return it }
-            }
-        }
-        return null
-    }
+    private fun getBroadcastAddresses(): List<InetAddress> =
+        NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp }
+            .flatMap { it.interfaceAddresses }
+            .mapNotNull { it.broadcast }
+            .distinct()
+            .ifEmpty { listOf(InetAddress.getByName("255.255.255.255")) }
 
     /**
      * Broadcast a discovery message with the WebSocket port and shared secret
@@ -49,17 +49,15 @@ class UdpDiscoveryBroadcaster {
             socket.bind(InetSocketAddress(0))
             socket.broadcast = true
 
-            // Create and send the broadcast packet
-            val broadcastAddress = getBroadcastAddress() ?: InetAddress.getByName("255.255.255.255")
-            val packet = DatagramPacket(
-                messageBytes,
-                messageBytes.size,
-                broadcastAddress,
-                BROADCAST_PORT
-            )
-            socket.send(packet)
-            
-            Log.d(TAG, "Broadcast HELLO message sent to ${broadcastAddress.hostAddress}:$BROADCAST_PORT (port=$wsPort)")
+            for (address in getBroadcastAddresses()) {
+                try {
+                    socket.send(DatagramPacket(messageBytes, messageBytes.size, address, BROADCAST_PORT))
+                    Log.d(TAG, "Broadcast HELLO message sent to ${address.hostAddress}:$BROADCAST_PORT (port=$wsPort)")
+                } catch (e: IOException) {
+                    // The other networks may still work
+                    Log.w(TAG, "Could not broadcast to ${address.hostAddress}", e)
+                }
+            }
             
             // Wait briefly for potential responses (not necessary, but could be useful)
             val receiveBuffer = ByteArray(BUFFER_SIZE)

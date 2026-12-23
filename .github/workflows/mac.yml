@@ -1,0 +1,27 @@
+name: Mac app
+
+on:
+  pull_request:
+    paths: [tether-sync-mac/**, .github/workflows/mac.yml]
+  push:
+    branches: [main]
+    paths: [tether-sync-mac/**, .github/workflows/mac.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tether-sync-mac
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift test
+      - run: ./build.sh
