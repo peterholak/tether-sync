@@ -32,9 +32,19 @@ struct TetherSyncApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
+    #if DEBUG
+    private lazy var controlServer = ControlServer(model: model)
+    #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
+        #if DEBUG
+        do {
+            try controlServer.start()
+        } catch {
+            log.error("Can't start the control server: \(error)")
+        }
+        #endif
     }
 
     // The app stays in the menu bar

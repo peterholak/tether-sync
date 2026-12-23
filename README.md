@@ -30,6 +30,21 @@ Each recording is a separate `.jsonl` file with one event per line, in `~/Librar
 
 *Show on Map* draws the recordings on a map, coloured by quality. Tick several to compare trips, and click a dropout in the list to zoom to it. The background map comes from Apple Maps, so it needs internet, but the routes show up without it.
 
+## Testing with scripts
+
+Debug builds can be controlled from the terminal. Release builds don't include this.
+
+*   **Desktop:** Run `tether-sync-mac/build.sh --debug --install`, then for example `tether-sync-mac/control.sh start-recording Test`. Every command prints the state of the app as JSON. The commands are listed in `control.sh`.
+*   **Phone:** With the debug app installed and open, grant its permissions and start or stop it over adb:
+
+    ```sh
+    for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION READ_PHONE_STATE POST_NOTIFICATIONS; do
+      adb shell pm grant com.minislop.tethersync android.permission.$p
+    done
+    adb shell am start-foreground-service -n com.minislop.tethersync/.service.TetherSyncService -a action_start
+    adb shell am stopservice -n com.minislop.tethersync/.service.TetherSyncService
+    ```
+
 ## Communication Protocol
 
 The communication between the `test-client` (phone) and the `tether-sync-mac` application (server/laptop) follows this sequence:
